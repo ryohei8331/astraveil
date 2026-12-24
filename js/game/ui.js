@@ -501,13 +501,15 @@ G.ui = (() => {
         } else { const pr = G.Labels.headOf(e); mx = pr.x; my = pr.y; fy = e.y - G.cam.y; }
         if (mx !== undefined) {
           const bob = Math.sin(Date.now() / 180) * 4;
-          ctx.fillStyle = inRange ? '#ffd75e' : 'rgba(255,215,94,.55)';
-          ctx.beginPath();
-          ctx.moveTo(mx - 7 * ms, my - 10 * ms + bob);
-          ctx.lineTo(mx + 7 * ms, my - 10 * ms + bob);
-          ctx.lineTo(mx, my + bob);
-          ctx.closePath(); ctx.fill();
-          ctx.strokeStyle = 'rgba(20,16,24,.6)'; ctx.lineWidth = 1.5; ctx.stroke();
+          if (!G.Labels.questers.has(e)) { // 「!」が出ている相手には重ねない
+            ctx.fillStyle = inRange ? '#ffd75e' : 'rgba(255,215,94,.55)';
+            ctx.beginPath();
+            ctx.moveTo(mx - 7 * ms, my - 10 * ms + bob);
+            ctx.lineTo(mx + 7 * ms, my - 10 * ms + bob);
+            ctx.lineTo(mx, my + bob);
+            ctx.closePath(); ctx.fill();
+            ctx.strokeStyle = 'rgba(20,16,24,.6)'; ctx.lineWidth = 1.5; ctx.stroke();
+          }
           if (inRange) { // 押せるボタンとして描く(揺らさない)。見た目と反応する範囲は同じ
             const verb = ['npc', 'fake'].includes(e.kind) ? '話す' : '調べる';
             const text = G.input.touchMode ? verb : `E: ${verb}`;

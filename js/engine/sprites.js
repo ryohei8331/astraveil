@@ -427,7 +427,7 @@ G.Sprite = (() => {
 G.Labels = (() => {
   const FONT = '"Hiragino Kaku Gothic ProN", sans-serif';
   let on = false, vw = 0, vh = 0, ox = 0, oy = 0, sc = 1, ent = null;
-  const queue = [], placed = [], widths = new Map();
+  const queue = [], placed = [], widths = new Map(), questers = new Set(); // questers: いま「!」が出ている相手
   const begin = (w, h) => { on = true; vw = w; vh = h; queue.length = 0; ox = 0; oy = 0; sc = 1; ent = null; };
   // これから描く人物の足元の画面位置と倍率
   const at = (x, y, s, e) => { ox = x; oy = y; sc = s; ent = e; };
@@ -456,7 +456,7 @@ G.Labels = (() => {
   const flush = (ctx, w, h, bare) => {
     if (!on) return;
     on = false;
-    placed.length = 0;
+    placed.length = 0; questers.clear();
     ctx.save(); ctx.textAlign = 'center';
     let hero = null; // 主人公の姿(吹き出しで隠さない)
     if (!bare) { // HUDと、次の目的・操作ボタンの場所は空けておく
@@ -466,7 +466,7 @@ G.Labels = (() => {
       if (p && G.game.mode === 'play') { // 「調べる」の案内が出る相手の頭上
         let near = null, nd = 1e9;
         for (const e of G.world.interactables(p.x, p.y, 150)) { const d = G.U.dist(p.x, p.y, e.x, e.y); if (d < nd) { nd = d; near = e; } }
-        if (near) { const m = headOf(near); if (m) placed.push(nd <= 66 ? [m.x - 58, m.y - 36, 116, 36] : [m.x - 10, m.y - 16, 20, 21]); }
+        if (near) { const m = headOf(near); if (m) placed.push(nd <= 66 ? [m.x - 58, m.y - 66, 116, 66] : [m.x - 10, m.y - 16, 20, 21]); }
         const m = headOf(p), s = G.R3D && G.R3D.active() ? G.R3D.spriteScale(p.x, p.y, p) : 1;
         if (m) hero = [m.x - 12 * s, m.y + 15 - 4 * s, m.x + 12 * s, m.y + 15 + 40 * s];
       }
@@ -486,7 +486,7 @@ G.Labels = (() => {
         ctx.fillStyle = '#ffcf3e'; ctx.beginPath(); ctx.moveTo(o.x - 5, y + 8.5); ctx.lineTo(o.x + 5, y + 8.5); ctx.lineTo(o.x, y + 15); ctx.closePath(); ctx.fill();
         ctx.beginPath(); ctx.arc(o.x, y, 10.5, 0, 7); ctx.fill(); ctx.lineWidth = 1.6; ctx.strokeStyle = '#fff6d8'; ctx.stroke();
         ctx.fillStyle = '#5a3400'; ctx.font = `bold 15px ${FONT}`; ctx.fillText('!', o.x, y + 5.4);
-        placed.push([o.x - 12, y - 12, 24, 28]);
+        placed.push([o.x - 12, y - 12, 24, 28]); if (o.e) questers.add(o.e);
         continue;
       }
       if (o.bubble) { // 吹き出し: 長い台詞は折り返し、画面の外へはみ出さない
@@ -497,7 +497,7 @@ G.Labels = (() => {
         const hits = (q, y2) => hit(q - bw / 2, y2, bw, bh + 6) || (hero && q - bw / 2 < hero[2] && q + bw / 2 > hero[0] && y2 < hero[3] && y2 + bh > hero[1]);
         const sd = bw / 2 - 12, side = bw / 2 + 15 * (o.s || 1), lim2 = q => G.U.clamp(q, bw / 2 + 6, Math.max(bw / 2 + 6, vw - bw / 2 - 6)), put = k => k > 10 ? [lim2(o.x + [0, sd, -sd][k - 11]), o.y + 56 * (o.s || 1)] : k > 8 ? [o.x + (k > 9 ? -side : side), o.y + 12 * (o.s || 1) - bh / 2] : [lim2(o.x + [0, sd, -sd][k % 3]), o.y - bh - 6 - (k / 3 | 0) * 19];
         let k = o.e && o.e.bubbleAt || 0, x, y; [x, y] = put(k); // 前のコマと同じ所を先に試し、ちらつかせない
-        if (!bare && hits(x, y)) { for (k = 0; k < 14; k++) { [x, y] = put(k); if (!hits(x, y) && x - bw / 2 > 3 && x + bw / 2 < vw - 3) break; } if (k > 13) continue; }
+        if (!bare && (y <= 3 || hits(x, y))) { for (k = 0; k < 14; k++) { [x, y] = put(k); if (!hits(x, y) && y > 3 && x - bw / 2 > 3 && x + bw / 2 < vw - 3) break; } if (k > 13) continue; }
         if (o.e) o.e.bubbleAt = k;
         ctx.fillStyle = 'rgba(250,248,240,.95)'; ctx.strokeStyle = 'rgba(40,34,50,.55)'; ctx.lineWidth = 1.2;
         const tx = G.U.clamp(o.x, x - bw / 2 + 10, x + bw / 2 - 10);
@@ -530,5 +530,5 @@ G.Labels = (() => {
     if (G.R3D && G.R3D.active()) { const pr = G.R3D.project(e.x, e.y); return pr && { x: pr.x, y: pr.y - up * G.R3D.spriteScale(e.x, e.y, e) - 15, s: 1.2 }; }
     return { x: e.x - G.cam.x, y: e.y - G.cam.y - up - 15, s: 1 };
   };
-  return { begin, at, add, flush, headOf };
+  return { begin, at, add, flush, headOf, questers };
 })();
