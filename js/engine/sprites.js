@@ -493,15 +493,22 @@ G.Labels = (() => {
       if (o.bubble) { // 吹き出し: 長い台詞は折り返し、画面の外へはみ出さない
         const font = `11px ${FONT}`, full = measure(ctx, font, o.bubble), lim = Math.min(168, vw - 40); // 2行目が1文字だけ、にならない幅で折る
         const ls = wrap(ctx, font, o.bubble, full <= lim ? lim : Math.min(lim, full / Math.ceil(full / lim) + 14)), bw = Math.max(...ls.map(l => measure(ctx, font, l))) + 16, bh = ls.length * 15 + 8;
-        const x = G.U.clamp(o.x, bw / 2 + 6, Math.max(bw / 2 + 6, vw - bw / 2 - 6));
         if (o.x < -20 || o.x > vw + 20) continue;
-        const hits = y2 => hit(x - bw / 2, y2, bw, bh + 6) || (hero && x - bw / 2 < hero[2] && x + bw / 2 > hero[0] && y2 < hero[3] && y2 + bh > hero[1]);
-        let y = o.y - bh - 6;
-        if (!bare && hits(y)) { y -= 34; if (hits(y)) continue; } // 主人公や目印にかかる時は少し上へ。それでも空かなければ出さない
+        // 頭上 → 左右へずらす → 少し上 → 顔の横 → 足元、の順に空いた所へ。主人公・目印・大事な名札は隠さない
+        const chat = h - (G.input.touchMode ? 190 : 120), x0 = q => q - bw / 2; // 左下の会話ログの2行ぶんも空ける
+        const hits = (q, y2) => hit(q - bw / 2, y2, bw, bh + 6) || (hero && q - bw / 2 < hero[2] && q + bw / 2 > hero[0] && y2 < hero[3] && y2 + bh > hero[1]) || (!bare && x0(q) < w * 0.62 && y2 < chat + 4 && y2 + bh > chat - 26);
+        const sd = bw / 2 - 12, side = bw / 2 + 15 * (o.s || 1), lim2 = q => G.U.clamp(q, bw / 2 + 6, Math.max(bw / 2 + 6, vw - bw / 2 - 6)), put = k => k > 10 ? [lim2(o.x + [0, sd, -sd][k - 11]), o.y + 56 * (o.s || 1)] : k > 8 ? [o.x + (k > 9 ? -side : side), o.y + 12 * (o.s || 1) - bh / 2] : [lim2(o.x + [0, sd, -sd][k % 3]), o.y - bh - 6 - (k / 3 | 0) * 19];
+        let k = o.e && o.e.bubbleAt || 0, x, y; [x, y] = put(k); // 前のコマと同じ所を先に試し、ちらつかせない
+        if (!bare && hits(x, y)) { for (k = 0; k < 14; k++) { [x, y] = put(k); if (!hits(x, y) && x - bw / 2 > 3 && x + bw / 2 < vw - 3) break; } if (k > 13) continue; }
+        if (o.e) o.e.bubbleAt = k;
         ctx.fillStyle = 'rgba(250,248,240,.95)'; ctx.strokeStyle = 'rgba(40,34,50,.55)'; ctx.lineWidth = 1.2;
         const tx = G.U.clamp(o.x, x - bw / 2 + 10, x + bw / 2 - 10);
         ctx.beginPath(); ctx.roundRect(x - bw / 2, y, bw, bh, 7); ctx.stroke(); ctx.fill();
-        ctx.beginPath(); ctx.moveTo(tx - 5, y + bh - 0.5); ctx.lineTo(tx + 5, y + bh - 0.5); ctx.lineTo(tx, y + bh + 5.5); ctx.closePath(); ctx.fill();
+        ctx.beginPath();
+        if (k > 10) { ctx.moveTo(tx - 5, y + 0.5); ctx.lineTo(tx + 5, y + 0.5); ctx.lineTo(tx, y - 5.5); }
+        else if (k > 8) { const ex = k > 9 ? x + bw / 2 : x - bw / 2, d = k > 9 ? 6 : -6, cy = y + bh / 2; ctx.moveTo(ex - d / 6, cy - 5); ctx.lineTo(ex - d / 6, cy + 5); ctx.lineTo(ex + d, cy); } // 横に出す時は話し手の方へ
+        else { ctx.moveTo(tx - 5, y + bh - 0.5); ctx.lineTo(tx + 5, y + bh - 0.5); ctx.lineTo(tx, y + bh + 5.5); }
+        ctx.closePath(); ctx.fill();
         ctx.fillStyle = '#2c2838'; ctx.font = font; ls.forEach((l, i) => ctx.fillText(l, x, y + 15 + i * 15));
         placed.push([x - bw / 2, y, bw, bh + 5]);
         continue;

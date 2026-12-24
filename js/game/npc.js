@@ -321,7 +321,7 @@ G.NPC = (() => {
         const cand = !!this.friendDef && !G.player.friends.some(f => f.name === this.name);
         const near = 1 - G.U.clamp((G.U.dist(this.x, this.y, G.player.x, G.player.y) - (cand ? 190 : 80)) / 24, 0, 1);
         if (near > 0) nameplate(ctx, px, py - 35, (cand ? '＋ ' : '') + `${tag}${this.name}`, cand ? '#8ff0b4' : '#b8d4f6', { pri: cand ? 60 : 20, a: near });
-        if (this.bubbleT > 0 && this.bubble) G.Labels.add(ctx, px, py - (near > 0 ? 47 : 36), { bubble: this.bubble, pri: 30, a: Math.min(1, this.bubbleT * 3) });
+        if (this.bubbleT > 0 && this.bubble) G.Labels.add(ctx, px, py - (near > 0 ? 47 : 36), { bubble: this.bubble, pri: 68, a: Math.min(1, this.bubbleT * 3) });
       },
     };
   };
