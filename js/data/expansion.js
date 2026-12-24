@@ -420,18 +420,22 @@
         const z = G.DATA.zones[d.zone];
         return f.fenreed_met && f.starsteel_open && f.dragon_pact && !f.attunement
           && z && !z.town && !z.underwater
-          && G.time.isNight() && f.melody_day !== G.time.S.day;
+          && G.time.isNight();
       },
       run: d => {
-        G.quests.flags.melody_day = G.time.S.day;
         G.game.defer(2.0, () => {
-          if (G.game.mode !== 'play') return;
-          const p = G.player;
+          // 待っている間に別の場所へ移った/すでに鳴っているなら重ねない
+          if (G.game.mode !== 'play' || G.world.zoneId !== d.zone || G.world.entities.some(e => e.melody && !e.dead)) return;
+          const pos = G.world.reachablePos(2, 5);
           G.ui.chat('[WORLD] どこかから、旋律が聞こえる…');
-          G.ui.exBanner('夜のどこかで、誰かが「調律」を始めた');
+          // 大きな演出は一晩に一度。音符そのものは、夜のあいだ場所を移るたびに現れる
+          if (G.quests.flags.melody_day !== G.time.nightDay()) {
+            G.quests.flags.melody_day = G.time.nightDay();
+            G.ui.exBanner('夜のどこかで、誰かが「調律」を始めた');
+          } else G.ui.toast('近くで旋律「♪」が鳴っている');
           G.audio.sfx('howl');
           G.world.add({
-            kind: 'prop', x: p.x + G.U.rnd(-120, 120), y: p.y + G.U.rnd(-120, 120), r: 14, t: 0, dead: false,
+            kind: 'prop', melody: true, x: pos.x, y: pos.y, r: 14, t: 0, dead: false,
             update(dt2) { this.t += dt2; if (this.t > 90) this.dead = true; },
             interact() {
               G.audio.sfx('warp');

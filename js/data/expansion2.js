@@ -128,15 +128,13 @@
     check: d => {
       const f = G.quests.flags;
       const z = G.DATA.zones[d.zone];
-      return f.attunement && !f.kagami_slain && z && z.town
-        && f.kagami_day !== G.time.S.day && Math.random() < 0.5;
+      return f.attunement && !f.kagami_slain && z && z.town;
     },
-    run: () => {
-      G.quests.flags.kagami_day = G.time.S.day;
+    run: d => {
       G.game.defer(3.0, () => {
         if (G.game.mode !== 'play' || !G.world.zone.town) return;
         const p = G.player;
-        const pos = G.world.randOpenPos([2, 2, 18, 12]) || { x: p.x + 80, y: p.y };
+        const pos = G.world.reachablePos(3, 7);
         G.world.add({
           kind: 'fake', x: pos.x, y: pos.y, r: 10, dead: false, t: 0, doppel: true,
           name: p.name, clan: null, wanderDir: null, wanderT: 9, gearLook: 'sword',
@@ -169,6 +167,7 @@
         });
         G.ui.chat(`[SYSTEM] 警告: 重複したプレイヤーIDを検出しました…… 対象: ${p.name}`);
       });
+        G.ui.toast(`近くに「${p.name}」と同じ名前の人がいる……`);
     },
   });
 
