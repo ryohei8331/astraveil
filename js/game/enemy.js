@@ -326,7 +326,7 @@ G.Enemy = (() => {
         AIS.mob(e, dt); // def.rangedを持たせる代わりに手動射撃
         e.shootCd = (e.shootCd || 0) - dt;
         const d = G.U.dist(e.x, e.y, t.x, t.y);
-        if (d < 280 && e.shootCd <= 0) {
+        if (d < 280 && e.shootCd <= 0 && onScreen(e)) {
           e.shootCd = 1.8;
           const a = G.U.angTo(e.x, e.y, t.x, t.y);
           G.Magic.spawnProj({ side: 'enemy', x: e.x, y: e.y - 6, vx: Math.cos(a) * 260, vy: Math.sin(a) * 260, r: 4, dmg: e.atk, color: '#dfe6ee', life: 1.6, label: '骨の矢' });

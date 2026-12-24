@@ -139,11 +139,13 @@ void main(){
   vec3 light = mix(uGndC, uSkyC, 0.5 + 0.5 * N.y) + sun;
   // ---- 灯り(街灯・窓・焚き火): 暗い時だけ計算する ----
   if (uNight > 0.0) {
+    vec3 lp = vec3(0.0);
     for (int i = 0; i < 4; i++) {
       vec3 L = uLamp[i].xyz - vW;
       float d = length(L), k = max(0.0, 1.0 - d / uLamp[i].w);
-      light += uLampCol[i] * (k * k * (0.45 + 0.55 * max(0.0, dot(N, L / max(d, 1.0)))));
+      lp += uLampCol[i] * (k * k * (0.45 + 0.55 * max(0.0, dot(N, L / max(d, 1.0)))));
     }
+    light += lp * (1.0 - 0.58 * smoothstep(0.32, 0.80, dot(c, vec3(0.30, 0.59, 0.11)))); // 白い砂や石畳が灯りで白飛びしないように
   }
   vec3 V = normalize(uEye - vW);
   // 輪郭がふわっと光るリム
@@ -1255,8 +1257,9 @@ void main(){
     const l = Math.hypot(dir[0], dir[1], dir[2]);
     const cave = zone.biome === 'cave';
     if (zone.biome === 'moon' && day) { sun = [sun[0] * 0.70, sun[1] * 0.78, sun[2] * 1.02]; } // 月の土地は昼でも淡い光
-    return { dark, day, dir: dir.map(v => v / l), sun, sky, gnd, fog, den: 0.95 + wDark * 2, night: G.U.clamp((dark - 0.12) * 2.1, 0, 1),
-      cld: cave || zone.indoor || !day ? 0 : 1 - wDark, sat: 1.10, con: 1.08, shadow: day ? G.U.clamp(Math.max(sun[0], sun[1]) * 1.5, 0, 0.86) : 0 };
+    const night = G.U.clamp((dark - 0.12) * 2.1, 0, 1);
+    return { dark, day, dir: dir.map(v => v / l), sun, sky, gnd, fog, den: 0.95 + wDark * 2, night,
+      cld: cave || zone.indoor || !day ? 0 : 1 - wDark, sat: 1.10 - night * 0.09, con: 1.08 + night * 0.17, shadow: day ? G.U.clamp(Math.max(sun[0], sun[1]) * 1.5, 0, 0.86) : 0 };
   };
 
   // ---- シャドウマップ: 動いた時・太陽が進んだ時だけ描き直す ----
