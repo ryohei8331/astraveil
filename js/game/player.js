@@ -228,7 +228,7 @@ G.Player = (() => {
             const spd = this.speed();
             const onCliff = G.world.tileUnder(this) === '^';
             const mul = onCliff ? 0.55 : 1;
-            if (onCliff) { this.stm = Math.max(0, this.stm - 12 * pdt); this.stmDelay = 0.4; }
+            if (onCliff && !this.hasBuff('gen_sprint')) { this.stm = Math.max(0, this.stm - 12 * pdt); this.stmDelay = 0.4; }
             G.world.moveEntity(this, ax.x * spd * mul * pdt, ax.y * spd * mul * pdt);
             if (G.Growth) G.Growth.noteMove(spd * mul * pdt);
             if (G.ui.tutorMove) G.ui.tutorMove(spd * mul * pdt);
@@ -285,7 +285,7 @@ G.Player = (() => {
       tryAttack() {
         if (this.dodgeT > 0 || this.magicCharge) return;
         if (this.attackT > 0) { this.attackQueued = true; return; } // 先行入力バッファ
-        const cost = 5;
+        const cost = this.hasBuff('gen_sprint') ? 0 : 5; // 固有: 韋駄天系の最中は消費なし
         if (this.stm < cost) { G.fx.float(this.x, this.y - 30, 'スタミナ切れ', { color: '#9aa3b2', size: 11 }); return; }
         this.stm -= cost; this.stmDelay = 0.5;
         if (G.ui.tutorNote) G.ui.tutorNote('attack');
@@ -305,9 +305,9 @@ G.Player = (() => {
           const cand = foes.find(e => Math.abs(G.U.angDiff(this.facing, G.U.angTo(this.x, this.y, e.x, e.y))) < 1.9);
           if (cand) this.facing = G.U.angTo(this.x, this.y, cand.x, cand.y);
         }
-        const { wtype } = G.Combat.playerAtk();
+        const { wtype, weapon } = G.Combat.playerAtk();
         const prof = this.proficiency[wtype] || 0;
-        const spdMul = (this.stm < this.stmMax * 0.25 ? 1.25 : 1) * (1 - prof / 100 * 0.25);
+        const spdMul = (this.stm < this.stmMax * 0.25 ? 1.25 : 1) * (1 - prof / 100 * 0.25) * G.Combat.swingMul(weapon);
         this.attackStep = (this.attackComboT > 0) ? (this.attackStep % 3) + 1 : 1;
         this.attackDur = 0.3 * spdMul * (this.attackStep === 3 ? 1.3 : 1);
         this.attackT = this.attackDur;
@@ -347,7 +347,7 @@ G.Player = (() => {
 
       tryDodge() {
         if (this.dodgeT > 0 || this.attackT > 0) return;
-        const cost = 13;
+        const cost = this.hasBuff('gen_sprint') ? 0 : 13;
         if (this.stm < cost) return;
         this.stm -= cost; this.stmDelay = 0.5;
         if (G.ui.tutorNote) G.ui.tutorNote('dodge');

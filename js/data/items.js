@@ -23,7 +23,7 @@
   // ---- 装飾 ----
   def('luck_charm', { name: '幸運のお守り', icon: '🍀', type: 'acc', price: 1500, mods: { LUC: 5 }, desc: 'ドロップ率とクリ率がちょっと上がる…気がする' });
   def('agi_anklet', { name: '疾風の足環', icon: '💨', type: 'acc', price: 1500, mods: { AGI: 5 }, desc: '足が軽くなる' });
-  def('tec_gloves', { name: '技巧の手袋', icon: '🧤', type: 'acc', price: 1500, mods: { TEC: 5 }, desc: '手先が器用になり、武器習熟とスキル上限が伸びる' });
+  def('tec_gloves', { name: '技巧の手袋', icon: '🧤', type: 'acc', price: 1500, mods: { TEC: 5 }, desc: '手先が器用になり、武器習熟が早まる。MPも増える' });
   def('vit_ring', { name: '堅牢の指輪', icon: '💍', type: 'acc', price: 1500, mods: { VIT: 5 }, desc: '体幹が安定する。透過ダメージ対策の定番' });
   def('str_band', { name: '剛力の腕輪', icon: '💪', type: 'acc', price: 1500, mods: { STR: 5 }, desc: '重い武器が少し軽く感じる' });
   def('moon_pendant', { name: '月光のペンダント', icon: '🌙', type: 'acc', price: 8800, mods: { LUC: 8, AGI: 4 }, desc: '満月の夜に淡く光る。ルナリアの工芸品' });

@@ -139,6 +139,53 @@ section('食べ物をあげた魔物の枠が空き、また湧いてくる', ()
   }
 });
 
+section('スキルと装備の説明どおりの効果がある', () => {
+  seed(11); let p = fresh(); p = arena();
+  // 韋駄天系: 3秒間スタミナ消費なし
+  G.SkillForge.forge('marathon'); p.hotbar = ['gen_marathon', 'tengu', null, null];
+  p.stm = 60; p.hunger = 10; // 満腹度20以下なら自然回復しないので、消費だけを見られる
+  push('skill1'); push('attack'); frames(40); push('dodge'); frames(30); push('skill2'); frames(20);
+  ok(p.stm === 60, `韋駄天系の最中は攻撃・回避・跳躍でスタミナが減らない(60→${p.stm})`);
+  frames(60 * 3); p.cooldowns = {}; push('attack');
+  ok(p.stm === 55, `効果が切れたら減る(60→${p.stm})`);
+  // 武器ごとの振りの速さ(1秒あたりの攻撃回数を実際に数える)
+  const swings = (id, str, lv) => {
+    arena(); p.level = lv || 1; p.base.STR = str; p.hunger = 100; p.equipment.weapon = null; p.inventory[id] = 1; G.Items.equip(id);
+    for (const k in p.proficiency) p.proficiency[k] = 0;
+    const e = target(30); let n = 0; const hit = G.Combat.playerHit; G.Combat.playerHit = (...a) => { n++; return hit(...a); };
+    for (let i = 0; i < 300; i++) { p.stm = p.stmMax; push('attack'); }
+    G.Combat.playerHit = hit; e.dead = true; return n;
+  };
+  const sword = swings('wooden_sword', 5), twin = swings('twin_fangs', 5), fist = swings('battle_gauntlet', 5);
+  ok(twin > sword * 1.25 && fist > sword * 1.12, `双牙・闘拳鍔は剣より手数が多い(剣${sword} 双牙${twin} 拳${fist})`);
+  const n0 = toasts.length, slow = swings('steel_sword', 5), warned = toasts.slice(n0).some(s => /重すぎる/.test(s));
+  const n1 = toasts.length, fine = swings('steel_sword', 15), quiet = !toasts.slice(n1).some(s => /重すぎる/.test(s));
+  ok(warned && slow < fine * 0.87, `STR不足の大剣は警告どおり振りが遅い(不足${slow} 十分${fine})`);
+  ok(quiet && fine === sword, 'STRが足りていれば警告も出ず、ふつうに振れる');
+  // 透過ダメージ
+  const take = (armor, vit) => {
+    arena(); p.level = 1; p.base.VIT = vit; p.equipment.armor = armor; let s = 0;
+    for (let i = 0; i < 400; i++) { p.hp = p.hpMax; p.invulnT = 0; const h = p.hp; G.Combat.hitPlayer(40); s += h - p.hp; }
+    return s / 400;
+  };
+  const shown = () => { let c = 0; const f = G.fx.float; G.fx.float = (x, y, t, o) => { if (t === '透過!') c++; f(x, y, t, o); }; return () => { G.fx.float = f; return c; }; };
+  let end = shown(); const weak = take('starsteel_mail', 1), cW = end(); end = shown(); const tough = take('starsteel_mail', 40), cT = end();
+  ok(weak > tough * 1.2 && cW > 0 && cT === 0, `VITが低いと重い防具でも透過ダメージを受ける(VIT低 ${weak.toFixed(1)} / 高 ${tough.toFixed(1)})`);
+  const early = take('cloth_tunic', 5);
+  ok(early < 40 * 0.98, `序盤の布の胴衣がかえって損にならない(40→${early.toFixed(1)})`);
+  // 血装駆動: 「現在HPの15%」
+  arena(); p.hotbar = ['bloodgear', null, null, null]; p.hunger = 10; p.hp = Math.round(p.hpMax * 0.4); const h0 = p.hp;
+  G.world.S.zone = { ...G.world.zone, town: false }; push('skill1');
+  ok(p.hasBuff('bloodgear') && h0 - p.hp === Math.round(h0 * 0.15), `血装駆動は現在HPの15%を使う(${h0}→${p.hp})`);
+  // 天狗跳び: 「空中は無敵」(大蛇の尾薙ぎも)
+  arena(); p.hotbar = ['tengu', null, null, null]; push('skill1'); const h1 = p.hp;
+  G.Combat.hitPlayer(30, { label: '尾薙ぎ', aoe: true }); ok(p.airborne && p.hp === h1, '天狗跳びの最中は尾薙ぎも当たらない');
+  // 存在しない「スキル上限」を約束しない
+  G.menus.openTab('stats'); const st = texts().map(t => t.s).join(' '); clear();
+  const promised = [...Object.values(G.DATA.items), ...Object.values(G.DATA.skills)].filter(x => /上限/.test(x.desc)).map(x => x.name);
+  ok(!/スキル上限/.test(st) && !promised.length, `「スキル上限」の説明が残っていない ${promised.join()}`);
+});
+
 ok(G.game.errorCount === injected, `ゲームループ内の例外なし(想定外 ${G.game.errorCount - injected}件)`);
 if (G.game.errorCount !== injected) console.log(logged.slice(0, 5).join('\n'));
 console.log(fails ? `\n❌ 失敗 ${fails}件` : '\n✅ 全テスト合格');
