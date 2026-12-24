@@ -135,7 +135,7 @@
         // 待っている間に街を出た/すでに居るなら重ねない
         if (G.game.mode !== 'play' || G.world.zoneId !== d.zone || G.world.entities.some(e => e.doppel && !e.dead)) return;
         const p = G.player;
-        const pos = G.world.reachablePos(3, 7);
+        const pos = G.world.reachablePos(3, 4);
         G.world.add({
           kind: 'fake', x: pos.x, y: pos.y, r: 10, dead: false, t: 0, doppel: true,
           name: p.name, clan: null, wanderDir: null, wanderT: 9, gearLook: 'sword',

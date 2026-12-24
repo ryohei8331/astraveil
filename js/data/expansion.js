@@ -426,7 +426,7 @@
         G.game.defer(2.0, () => {
           // 待っている間に別の場所へ移った/すでに鳴っているなら重ねない
           if (G.game.mode !== 'play' || G.world.zoneId !== d.zone || G.world.entities.some(e => e.melody && !e.dead)) return;
-          const pos = G.world.reachablePos(2, 5);
+          const pos = G.world.reachablePos(2, 3);
           G.ui.chat('[WORLD] どこかから、旋律が聞こえる…');
           // 大きな演出は一晩に一度。音符そのものは、夜のあいだ場所を移るたびに現れる
           if (G.quests.flags.melody_day !== G.time.nightDay()) {

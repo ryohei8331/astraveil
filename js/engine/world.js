@@ -82,16 +82,20 @@ G.world = (() => {
   const reachablePos = (min, max) => {
     const s = G.player.lastSafe, sx = Math.floor(s.x / T), sy = Math.floor(s.y / T);
     const onExit = (x, y) => (W.zone.exits || []).some(e => x >= e.x && x < e.x + (e.w || 1) && y >= e.y && y < e.y + (e.h || 1));
-    const seen = new Set([sx + ',' + sy]), q = [[sx, sy, 0]], hits = [];
+    const seen = new Set([sx + ',' + sy]), q = [[sx, sy, 0]], hits = [], open = []; // open: 人混みから2マス以上離れた場所(優先)
     for (let i = 0; i < q.length; i++) {
       const [x, y, d] = q[i], pos = { x: (x + 0.5) * T, y: (y + 0.5) * T };
-      if (d >= min && !W.entities.some(e => e.interact && G.U.dist(e.x, e.y, pos.x, pos.y) < T)) hits.push(pos);
+      if (d >= min) {
+        const gap = Math.min(...W.entities.map(e => e.interact ? G.U.dist(e.x, e.y, pos.x, pos.y) : Infinity));
+        if (gap >= T) hits.push(pos);
+        if (gap >= T * 2) open.push(pos);
+      }
       if (d < max) for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
         if (seen.has(nx + ',' + ny) || !standable(nx, ny) || onExit(nx, ny)) continue;
         seen.add(nx + ',' + ny); q.push([nx, ny, d + 1]);
       }
     }
-    return hits.length ? G.U.choice(hits) : { x: s.x, y: s.y };
+    return open.length ? G.U.choice(open) : hits.length ? G.U.choice(hits) : { x: s.x, y: s.y };
   };
 
   const condOk = name => !name || (G.quests && G.quests.conds[name] && G.quests.conds[name]());
