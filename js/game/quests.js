@@ -8,6 +8,12 @@ G.quests = (() => {
     always: () => true,
     fullMoonNight: () => G.time.isFullMoon() && G.time.isNight(),
     night: () => G.time.isNight(),
+    // フェンリードの出る夜: 新月と「3」のつく日は必ず、それ以外は4夜に1度ほど(Lv5から)
+    nightRare: () => {
+      if (!G.time.isNight() || G.player.level < 5) return false;
+      const d = G.time.nightDay();
+      return G.time.moonPhase() === 0 || String(d).includes('3') || G.U.hash2(d, 77) < 0.25;
+    },
     cursed: () => G.player.curse.level > 0,
     unarmed: () => !G.player.equipment.weapon,
     starsteel: () => !!S.flags.starsteel_open,

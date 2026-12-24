@@ -98,7 +98,7 @@
         G.ui.chat('[SYSTEM] 未踏エリアを発見: 開拓ボーナス +500ステラ');
         G.player.stella += 500;
         if (G.player.equipment.weapon) {
-          G.game.defer(2.5, () => G.ui.toast('花々の奥に、誰かの気配がする。……だが、姿は見えない'));
+          G.game.defer(2.5, () => G.ui.toast('奥に誰かの気配がする……武器を外せば、会えるだろうか'));
         }
       },
     },

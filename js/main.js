@@ -126,7 +126,7 @@ G.game = {
       if (!mw) return false;
       wx = mw.x; wy = mw.y;
     } else { wx = G.cam.x + sx; wy = G.cam.y + sy; }
-    const cands = G.world.near(wx, wy, 36, e => e.interact && !e.dead);
+    const cands = G.world.interactables(wx, wy, 36);
     if (!cands.length) return false;
     cands.sort((a, b) => G.U.dist(wx, wy, a.x, a.y) - G.U.dist(wx, wy, b.x, b.y));
     const e = cands[0];

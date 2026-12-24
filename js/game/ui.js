@@ -9,13 +9,13 @@ G.ui = (() => {
 
   // ---- 段階式チュートリアル(実際に操作できたら次へ) ----
   const TUTOR_STEPS = [
-    { key: 'move', text: '移動: WASD / 矢印キー', sub: 'スマホは画面左側をドラッグ' },
-    { key: 'attack', text: '攻撃: J か 左クリック', sub: '近くの敵へ自動で向き直る。連打で3段コンボ' },
-    { key: 'dodge', text: '回避: K か Shift', sub: '出始めは無敵。敵の攻撃に合わせると「見切り」' },
-    { key: 'skill', text: 'スキル: 1 キー', sub: 'まずは天狗跳び(大ジャンプ)を試そう' },
-    { key: 'magic', text: '魔法: L 長押し → 離す', sub: 'リングが内側の輪に重なった瞬間がベスト' },
-    { key: 'talk', text: '会話: E', sub: '「!」の付いた受付ミレイユと話そう' },
-    { key: 'menu', text: 'メニュー: M', sub: '装備・ステ振り・セーブ。閉じるのも M' },
+    { key: 'move', text: '移動: WASD / 矢印キー', touch: '移動: 画面の左側をドラッグ', sub: 'まずは街を歩いてみよう' },
+    { key: 'attack', text: '攻撃: J か 左クリック', touch: '攻撃: 赤いボタン', sub: '近くの敵へ自動で向き直る。連打で3段コンボ' },
+    { key: 'dodge', text: '回避: K か Shift', touch: '回避: 水色のボタン', sub: '出始めは無敵。敵の攻撃に合わせると「見切り」' },
+    { key: 'skill', text: 'スキル: 1 キー', touch: 'スキル: 画面下の丸いボタン', sub: 'まずは天狗跳び(大ジャンプ)を試そう' },
+    { key: 'magic', text: '魔法: L 長押し → 離す', touch: '魔法: 紫のボタンを長押し → 離す', sub: 'リングが内側の輪に重なった瞬間がベスト' },
+    { key: 'talk', text: '会話: E', touch: '会話: 近づいて金色のボタン', sub: '「!」の付いた受付ミレイユと話そう' },
+    { key: 'menu', text: 'メニュー: M', touch: 'メニュー: 右上の ☰', sub: 'アイテム・装備・能力強化・セーブはここから' },
   ];
   const tutorStart = () => { S.tutor = { i: 0, moveAcc: 0 }; };
   const tutorNote = key => {
@@ -37,15 +37,21 @@ G.ui = (() => {
   };
 
   // ---- テキスト折返し ----
-  const wrapText = (ctx, text, x, y, maxW, lh) => {
-    let line = '', yy = y;
-    for (const ch of text) {
-      if (ch === '\n' || ctx.measureText(line + ch).width > maxW) {
-        ctx.fillText(line, x, yy); yy += lh; line = ch === '\n' ? '' : ch;
-      } else line += ch;
+  const NO_HEAD = '、。,.)」』】!?!?ー…・';  // 行頭に置かない文字
+  const wrapLines = (ctx, text, maxW) => {
+    const out = []; let line = '';
+    for (const ch of String(text)) {
+      if (ch === '\n') { out.push(line); line = ''; continue; }
+      if (line && ctx.measureText(line + ch).width > maxW && !NO_HEAD.includes(ch)) { out.push(line); line = ch; }
+      else line += ch;
     }
-    if (line) ctx.fillText(line, x, yy);
-    return yy + lh;
+    if (line || !out.length) out.push(line);
+    return out;
+  };
+  const wrapText = (ctx, text, x, y, maxW, lh) => {
+    const ls = wrapLines(ctx, text, maxW);
+    ls.forEach((l, i) => ctx.fillText(l, x, y + i * lh));
+    return y + ls.length * lh;
   };
 
   // ---- 通知系 ----
@@ -246,9 +252,9 @@ G.ui = (() => {
     ctx.fillStyle = '#eef2f8'; ctx.font = '12px sans-serif';
     const moonIcons = ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'];
     ctx.fillText(`${moonIcons[G.time.moonPhase()]} ${G.time.clock()}  ${G.time.S.day}日目`, w - 14, 24);
-    if (G.time.isFullMoon() && G.time.isNight()) {
+    if (G.time.isNight()) {
       ctx.fillStyle = '#dce1ff'; ctx.font = '10px sans-serif';
-      ctx.fillText('満月の夜', w - 14, 38);
+      ctx.fillText(`${G.time.moonName()}の夜`, w - 14, 38);
     }
     ctx.fillStyle = '#ffd75e'; ctx.font = 'bold 12px sans-serif';
     ctx.fillText(`${G.U.fmt(p.stella)} st`, w - 14, 54);
@@ -366,7 +372,7 @@ G.ui = (() => {
 
     // インタラクトのマーカー(頭上▼)とヒント
     if (G.game.mode === 'play') {
-      const cand = G.world.near(p.x, p.y, 150, e => e.interact && !e.dead);
+      const cand = G.world.interactables(p.x, p.y, 150);
       if (cand.length) {
         cand.sort((a, b) => G.U.dist(p.x, p.y, a.x, a.y) - G.U.dist(p.x, p.y, b.x, b.y));
         const e = cand[0];
@@ -426,6 +432,18 @@ G.ui = (() => {
         }
         addClick(hbX2 + 4 * (slotW2 + 6) + 2, hbY2 + 6, 28, 28, () => G.Magic.cycleElement(p));
       }
+      // 次の目的(タップでクエスト画面)。ボス戦・チュートリアル中・バナー表示中は出さない
+      if (G.settings.showGuide !== false && !(S.tutor && !p.tutorDone) && !(G.world.bossActive && !G.world.bossActive.dead) && !S.banners.length && p.oxygen === undefined) {
+        const nx = G.Guide.next();
+        const oy = h > 500 ? 106 : 80, ow = Math.min(w * 0.62, 300);
+        ctx.font = 'bold 11px "Hiragino Kaku Gothic ProN", sans-serif';
+        const ol = wrapLines(ctx, nx.title, ow - 34), oh = ol.length * 15 + 10;
+        ctx.fillStyle = 'rgba(10,14,24,.62)';
+        ctx.beginPath(); ctx.roundRect(10, oy, ow, oh, 7); ctx.fill();
+        ctx.fillStyle = '#ffd75e'; ctx.fillText('▶', 18, oy + 17);
+        ctx.fillStyle = '#eef2f8'; ol.forEach((l, k) => ctx.fillText(l, 34, oy + 17 + k * 15));
+        addClick(10, oy, ow, oh, () => G.menus.openTab('quests'));
+      }
       // チュートリアルカード
       if (S.tutor && p && !p.tutorDone) {
         const st = TUTOR_STEPS[S.tutor.i];
@@ -437,7 +455,7 @@ G.ui = (() => {
           ctx.fillStyle = '#ffd75e'; ctx.font = 'bold 10px sans-serif';
           ctx.fillText(`はじめの一歩 ${S.tutor.i + 1}/${TUTOR_STEPS.length}`, cx + 12, cyT + 16);
           ctx.fillStyle = '#fff'; ctx.font = 'bold 15px "Hiragino Kaku Gothic ProN", sans-serif';
-          ctx.fillText(st.text, cx + 12, cyT + 36);
+          ctx.fillText(G.input.touchMode && st.touch ? st.touch : st.text, cx + 12, cyT + 36);
           ctx.fillStyle = '#9aa3b2'; ctx.font = '11px "Hiragino Kaku Gothic ProN", sans-serif';
           ctx.fillText(st.sub, cx + 12, cyT + 53);
           ctx.fillStyle = 'rgba(154,163,178,.7)'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
@@ -449,7 +467,7 @@ G.ui = (() => {
     }
 
     // タッチコントロール
-    if (G.input.touchMode) drawTouch(ctx, w, h);
+    if (G.input.touchMode && G.game.mode === 'play') drawTouch(ctx, w, h);
 
     // ビネット(画面端をそっと締める)
     const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.42, w / 2, h / 2, Math.max(w, h) * 0.75);
@@ -489,17 +507,20 @@ G.ui = (() => {
       by2 += 44;
     }
     // トースト
+    let ty = h * 0.30;
     for (let i = 0; i < S.toasts.length; i++) {
       const t = S.toasts[i];
       const a = t.t < 0.2 ? t.t / 0.2 : t.t > t.dur - 0.4 ? (t.dur - t.t) / 0.4 : 1;
       ctx.globalAlpha = a * 0.95;
       ctx.font = '12px "Hiragino Kaku Gothic ProN", sans-serif';
-      const tw = ctx.measureText(t.text).width + 20;
-      const ty = h * 0.30 + i * 26;
+      const tl = wrapLines(ctx, t.text, Math.min(w - 48, 460));
+      const tw = Math.max(...tl.map(l => ctx.measureText(l).width)) + 20;
+      const th = tl.length * 17 + 6;
       ctx.fillStyle = 'rgba(12,16,26,.85)';
-      ctx.beginPath(); ctx.roundRect(w / 2 - tw / 2, ty, tw, 21, 6); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(w / 2 - tw / 2, ty, tw, th, 6); ctx.fill();
       ctx.fillStyle = '#eef2f8'; ctx.textAlign = 'center';
-      ctx.fillText(t.text, w / 2, ty + 15);
+      tl.forEach((l, k) => ctx.fillText(l, w / 2, ty + 16 + k * 17));
+      ty += th + 5;
       ctx.textAlign = 'left'; ctx.globalAlpha = 1;
     }
     ctx.restore();
@@ -628,7 +649,8 @@ G.ui = (() => {
     ctx.fillStyle = '#c8d8eb';
     let y = h * 0.3 + 96;
     for (const line of d.lines) {
-      ctx.fillText(line, w / 2, y); y += 26;
+      for (const l of wrapLines(ctx, line, w - 48)) { ctx.fillText(l, w / 2, y); y += 22; }
+      y += 6;
     }
     ctx.fillStyle = `rgba(255,255,255,${0.4 + 0.3 * Math.sin(Date.now() / 300)})`;
     ctx.font = '12px sans-serif';
@@ -638,16 +660,26 @@ G.ui = (() => {
 
   return {
     banner, exBanner, toast, chat, worldChange, dismissWorldChange, sosHint,
-    update, draw, drawWorldChange, wrapText, bar,
+    update, draw, drawWorldChange, wrapText, wrapLines, bar,
     beginClicks, addClick, handleTap,
     tutorStart, tutorNote, tutorMove,
-    openManual: () => G.dialog.open('操作マニュアル', [
-      '【移動】WASD / 矢印キー。スマホは画面左側をドラッグ。',
+    openManual: () => G.dialog.open('操作マニュアル', G.input.touchMode ? [
+      '【移動】画面の左側をドラッグ。',
+      '【攻撃】赤いボタン。近くの敵に自動で向き直る。連打で3段コンボ。右側の何もない所をタップしても攻撃できる。',
+      '【回避】水色のボタン。出始めに無敵時間があり、敵の攻撃に重ねると「見切り」。',
+      '【魔法】紫のボタンを長押しでチャージ、離して発動。内側の輪に重なった瞬間がベスト。',
+      '【調べる・話す】金色のボタン。頭上に▼が出ている相手が対象。',
+      '【メニュー】右上の ☰。地図から発見済みの街へ移動できる。左上の「次の目的」を押すとクエスト画面が開く。',
+      '【夜と月】夜や満月・新月を待つときは宿屋へ。泊まる時刻を選べる。',
+      '【SOS】HP20%以下で画面上部に出る赤いボタン。フレンドが駆けつける。',
+    ] : [
+      '【移動】WASD / 矢印キー。',
       '【攻撃】J か 左クリック。近くの敵に自動で向き直る。連打で3段コンボ、振り中に押すと次を予約。',
       '【回避】K / Shift。出始めに無敵時間。敵の攻撃に重ねると「見切り」。',
       '【魔法】L 長押しでチャージ、離して発動。内側の輪に重なった瞬間がベスト。Uで属性切替。',
-      '【調べる/話す】E。頭上に▼が出ている相手が対象。',
-      '【メニュー】M で開閉(Escでも閉じる)。地図タブから発見済みの街へファストトラベルできる。',
+      '【調べる・話す】E。頭上に▼が出ている相手が対象。',
+      '【メニュー】M で開閉(Escでも閉じる)。地図から発見済みの街へ移動できる。',
+      '【夜と月】夜や満月・新月を待つときは宿屋へ。泊まる時刻を選べる。',
       '【SOS】HP20%以下で H。フレンドが駆けつけて共闘してくれる。',
     ]),
     get chatLog() { return S.chatLog; },

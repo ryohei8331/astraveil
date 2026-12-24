@@ -11,7 +11,8 @@ G.input = (() => {
   };
   const held = {}, pressedNow = new Set();
   const mouse = { x: 0, y: 0, down: false };
-  let touchMode = false, canvasEl = null, W = 0, H = 0;
+  // スマホは最初のタップ前からタッチ操作UIを出す
+  let touchMode = !!(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches), canvasEl = null, W = 0, H = 0;
   let stick = null; // {id, ox, oy, x, y}
   let touchButtons = []; // {action,x,y,r,label,heldId}
 
@@ -170,7 +171,7 @@ G.input = (() => {
   const endFrame = () => pressedNow.clear();
 
   return {
-    init, layout, axis, pressed, held: heldQ, endFrame, mouse,
+    init, layout, safe: safeInsets, axis, pressed, held: heldQ, endFrame, mouse,
     get touchMode() { return touchMode; }, get stick() { return stick; },
     get touchButtons() { return touchButtons; },
   };

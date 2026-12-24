@@ -1011,11 +1011,12 @@ void main(){
     for (const { e, pr } of drawList) {
       const bossScale = (e.def && e.def.boss) ? (e.def.unique ? 1.7 : 1.35) : 1; // ボスは威圧的に大きく
       const s = Math.min(pr.scale * 1.3 * bossScale, 4.4);
-      ctx.setTransform(s, 0, 0, s, pr.x, pr.y);
+      // pr はCSSピクセル。キャンバスはdpr倍なので必ずdprを掛ける(掛け忘れるとUIとタップ判定がずれる)
+      ctx.setTransform(s * dpr, 0, 0, s * dpr, pr.x * dpr, pr.y * dpr);
       e.draw(ctx, { x: e.x, y: e.y }); // 自座標をcamに渡す→原点(0,0)に描かれる
     }
     ctx.filter = 'none';
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     G.fx.drawProjected(ctx, (x, y) => projectXZ(x, groundAt(x, y), y));
 
     // ---- 発光タイルのグロー(水晶・溶岩・遺構・月門・気泡孔) ----

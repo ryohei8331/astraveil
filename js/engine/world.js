@@ -12,7 +12,7 @@ G.world = (() => {
   const W = {
     zoneId: null, zone: null, grid: [], tw: 0, th: 0,
     entities: [], spawnRecs: [], animT: 0, bossActive: null,
-    enteredMsgs: new Set(),
+    blockedExit: null,
   };
   const SOLID_ALL = new Set(['#', 'T', 'w', 'c', '*', ' ']);
 
@@ -78,7 +78,7 @@ G.world = (() => {
     const maxW = Math.max(...def.map.map(r => r.length));
     W.grid = def.map.map(r => r.padEnd(maxW, ' '));
     W.th = W.grid.length; W.tw = maxW;
-    W.entities = []; W.spawnRecs = []; W.bossActive = null; W.enteredMsgs.clear();
+    W.entities = []; W.spawnRecs = []; W.bossActive = null; W.blockedExit = null;
     G.fx.clear();
     // スポーン記録
     for (const sp of (def.spawns || [])) {
@@ -123,6 +123,9 @@ G.world = (() => {
   const enemies = () => W.entities.filter(e => e.kind === 'enemy' && !e.dead);
   const near = (x, y, r, pred) =>
     W.entities.filter(e => !e.dead && (!pred || pred(e)) && G.U.dist(x, y, e.x, e.y) <= r);
+
+  // 「調べる」対象。姿の見えない相手(canInteract=false)は候補に入れない
+  const interactables = (x, y, r) => near(x, y, r, e => e.interact && (!e.canInteract || e.canInteract()));
 
   // 騒音(攻撃音・振動): 晶殻蠍の覚醒、周辺mobの警戒
   const notifyNoise = (x, y, r) => {
@@ -232,19 +235,21 @@ G.world = (() => {
     // 出口判定
     const p = G.player;
     if (p && !p.dead && G.game.mode === 'play') {
+      let touched = null;
       for (const ex of (W.zone.exits || [])) {
         const rx = ex.x * T, ry = ex.y * T, rw = (ex.w || 1) * T, rh = (ex.h || 1) * T;
         if (p.x > rx && p.x < rx + rw && p.y > ry && p.y < ry + rh) {
+          touched = ex;
           if (ex.cond && !condOk(ex.cond)) {
-            if (ex.msg && !W.enteredMsgs.has(ex.label || ex.to)) {
-              G.ui.toast(ex.msg); W.enteredMsgs.add(ex.label || ex.to);
-            }
+            // 触れるたびに理由を説明する(離れるまでは繰り返さない)
+            if (W.blockedExit !== ex) { W.blockedExit = ex; G.Guide.blocked(ex); }
             continue;
           }
           G.game.changeZone(ex.to, ex.tx, ex.ty);
           return;
         }
       }
+      if (!touched) W.blockedExit = null;
       // 地形ダメージ
       const c = tileUnder(p);
       if (c === 'l' && !p.airborne && !p.lavaTick) {
@@ -423,6 +428,6 @@ G.world = (() => {
     get animT() { return W.animT; },
     get bossActive() { return W.bossActive; }, set bossActive(e) { W.bossActive = e; },
     tile, isSolidFor, solidAtPx, moveEntity, tileUnder, load, add, spawnEnemy,
-    enemies, near, notifyNoise, dropPickup, onEnemyDeath, update, draw, randOpenPos,
+    enemies, near, interactables, notifyNoise, dropPickup, onEnemyDeath, update, draw, randOpenPos,
   };
 })();

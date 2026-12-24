@@ -382,7 +382,7 @@ G.Player = (() => {
             return;
           }
         }
-        const list = G.world.near(this.x, this.y, 66, e => e.interact && !e.dead);
+        const list = G.world.interactables(this.x, this.y, 66);
         if (!list.length) return;
         list.sort((a, b) => G.U.dist(this.x, this.y, a.x, a.y) - G.U.dist(this.x, this.y, b.x, b.y));
         if (G.ui.tutorNote && list[0].kind === 'npc') G.ui.tutorNote('talk');

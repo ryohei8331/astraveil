@@ -5,34 +5,45 @@
   const def = (id, o) => { N[id] = { id, ...o }; };
   const Q = () => G.quests;
 
+  // 宿屋: 泊まる/待つ時刻を選べる。夜や月齢を実時間で待たなくてよい
   const inn = (name, price, look) => ({
     name, look,
     onTalk(npc, p) {
+      const T = G.time;
       const disc = G.Social ? G.Social.discount(npc.id) : 1;
-      const restCost = Math.round(price * disc);
-      const waitCost = Math.max(5, Math.round(restCost * 0.3)); // 時間潰しは激安
-      const doStay = (advanceFn, label, cost, fullHeal) => {
-        if (p.stella < cost) { G.ui.toast('ステラが足りない…'); return; }
+      const rest = Math.round(price * disc);
+      const wait = Math.max(5, Math.round(rest * 0.3)); // 待つだけなら安い(回復なし)
+      const moon = rest * 2;                            // 何日でも同じ料金・全回復
+      const stay = (advance, label, cost, heal) => {
+        if (p.stella < cost) { G.ui.toast(`ステラが足りない(あと${G.U.fmt(cost - p.stella)}ステラ)`); return; }
         p.stella -= cost;
         if (G.Social) G.Social.onInn(npc.id);
-        advanceFn();
-        if (fullHeal) { p.hp = p.hpMax; p.mp = p.mpMax; p.stm = p.stmMax; p.hunger = 100; p.statusEf = {}; }
+        advance();
+        if (heal) { p.hp = p.hpMax; p.mp = p.mpMax; p.stm = p.stmMax; p.hunger = 100; p.statusEf = {}; }
         G.audio.sfx('heal');
-        G.ui.banner(`${label} — ${G.time.S.day}日目 ${G.time.clock()}(月齢: ${G.time.moonName()}${G.time.isNight() ? ' / 夜' : ''})`);
+        G.ui.banner(label);
+        G.ui.toast(`${T.S.day}日目 ${T.clock()} ・ ${T.moonName()}`);
         G.save.save('auto');
       };
-      G.dialog.openChoice ? G.dialog.openChoice(name, [
-        `いらっしゃい。今 ${G.time.S.day}日目 ${G.time.clock()}、月齢は${G.time.moonName()}だよ。何時まで過ごす?`,
+      const moonNight = (phase, icon, word) => {
+        const now = T.isNight() && T.moonPhase() === phase;
+        const d = T.daysToMoonNight(phase);
+        return {
+          label: `${icon} ${word}の夜まで`,
+          sub: now ? 'いまがその夜' : `${d === 0 ? '今夜' : `${d}日後`} ・ 全回復 ・ ${moon}st`,
+          fn: () => now ? G.ui.toast(`いまが${word}の夜だよ`) : stay(() => T.advanceToMoonNight(phase), `${word}の夜になった`, moon, true),
+        };
+      };
+      G.dialog.openChoice(name, [
+        `いらっしゃい。いまは${T.S.day}日目の${T.clock()}、${T.moonName()}だよ。いつまで過ごす?`,
       ], [
-        { label: `🛏 朝まで泊まる(${restCost}st・全回復)`, fn: () => doStay(() => G.time.advanceToNextMorning(), '朝まで眠った', restCost, true) },
-        { label: `🌇 夕方まで待つ(${waitCost}st)`, fn: () => doStay(() => G.time.advanceToTimeOfDay(0.75), '夕方まで待った', waitCost, false) },
-        { label: `🌙 次の夜まで待つ(${waitCost}st)`, fn: () => doStay(() => G.time.advanceToNextNight(), '夜まで待った', waitCost, false) },
-        { label: `🌕 次の「満月の夜」まで(${waitCost * 3}st・全回復)`, fn: () => doStay(() => G.time.advanceToMoonNight(4), '満月の夜になった', waitCost * 3, true) },
-        { label: `🌑 次の「新月の夜」まで(${waitCost * 3}st・全回復)`, fn: () => doStay(() => G.time.advanceToMoonNight(0), '新月の夜になった', waitCost * 3, true) },
-        { label: 'やめる', fn: () => {} },
-      ]) : G.dialog.open(name, [
-        `いらっしゃい。一晩 ${restCost}ステラ${disc < 1 ? '(なじみ割引済み)' : ''}だよ。泊まっていくかい?`,
-      ], () => doStay(() => G.time.advanceToNextMorning(), '朝まで眠った', restCost, true));
+        { label: '🛏 朝まで泊まる', sub: `全回復 ・ ${rest}st`, fn: () => stay(T.advanceToNextMorning, 'よく眠れた。朝になった', rest, true) },
+        { label: '🌇 夕方まで待つ', sub: `回復なし ・ ${wait}st`, fn: () => stay(() => T.advanceToTimeOfDay(0.75), '夕方になった', wait, false) },
+        { label: '🌙 次の夜まで待つ', sub: `回復なし ・ ${wait}st`, fn: () => stay(T.advanceToNextNight, '夜になった', wait, false) },
+        moonNight(4, '🌕', '満月'),
+        moonNight(0, '🌑', '新月'),
+        { label: 'やめる', cancel: true, fn: () => { } },
+      ]);
     },
   });
 
@@ -177,7 +188,9 @@
       } else {
         G.dialog.open(npc.def.name, [
           '水晶が海の底で鳴いてる。「契約は結ばれた」…そう聞こえるんだ。',
-          'だが今はまだ、その時じゃねえらしい。深淵への扉は、この世界の「次の章」で開くのさ。(そんな気がする)',
+          Q().flags.dragon_pact
+            ? '桟橋の先の光る渦、見えるか?あれが深潭への扉だ。息が続くうちに、白い泡を探しながら潜れよ。'
+            : 'だが扉が開くには、まだ足りねえ。空の調停者——天冠の竜に認められた奴だけが潜れるって話だ。',
         ]);
       }
     },

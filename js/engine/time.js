@@ -5,7 +5,9 @@ G.time = (() => {
   const S = { t: DAY_LEN * 0.30, day: 1 }; // 朝スタート
   const frac = () => (S.t % DAY_LEN) / DAY_LEN;
   const isNight = () => { const f = frac(); return f >= 0.84 || f < 0.18; }; // 20:10頃〜04:20頃
-  const moonPhase = () => ((S.day - 1) % 8); // 0新月 → 4満月
+  // 夜は日付をまたいで続くので、月齢は「その夜が始まった日」で数える(夜中0時に月が変わらない)
+  const nightDay = () => frac() < 0.25 ? S.day - 1 : S.day;
+  const moonPhase = () => (((nightDay() - 1) % 8) + 8) % 8; // 0新月 → 4満月
   const isFullMoon = () => moonPhase() === 4;
   const MOON_NAMES = ['新月', '三日月', '上弦', '十日夜', '満月', '寝待月', '下弦', '有明月'];
   const moonName = () => MOON_NAMES[moonPhase()];
@@ -27,7 +29,7 @@ G.time = (() => {
     S.t += dt;
     if (Math.floor(S.t / DAY_LEN) > before) {
       S.day++;
-      if (G.ui) G.ui.banner(`${S.day}日目の朝 — 月齢: ${moonName()}`);
+      if (G.ui) G.ui.banner(`${S.day}日目になった`);
     }
   };
   const advanceToMorning = () => { // 宿屋
@@ -41,21 +43,23 @@ G.time = (() => {
     while (target <= S.t + 1) { target += DAY_LEN; S.day++; }
     S.t = target;
   };
-  // 指定月齢(0=新月, 4=満月)かつ夜になるまで進める(最大8日)
+  const NIGHTFALL = 0.845; // 夜になった直後(ここから約4分間が夜)
+  // 次の夜の始まりまで
+  const advanceToNextNight = () => advanceToTimeOfDay(NIGHTFALL);
+  // 指定月齢(0=新月, 4=満月)の夜まで。すでにその夜なら進めずfalse
   const advanceToMoonNight = phase => {
-    for (let i = 0; i < 8; i++) {
-      if (((S.day - 1) % 8) === phase) { advanceToTimeOfDay(0.92); return; } // 夜へ
-      advanceToMorning();
-    }
+    if (isNight() && moonPhase() === phase) return false;
+    for (let i = 0; i < 9; i++) { advanceToNextNight(); if (moonPhase() === phase) break; }
+    return true;
   };
-  // 次の夜まで(今夜が可能ならそのまま今夜21時、遠ければ今夜21時)
-  const advanceToNextNight = () => advanceToTimeOfDay(0.92);
+  // その月齢の夜まであと何日か(0=今夜)
+  const daysToMoonNight = phase => (phase - moonPhase() + 8) % 8;
   // 次の朝(次の日の朝)
   const advanceToNextMorning = advanceToMorning;
   const save = () => ({ t: S.t, day: S.day });
   const load = d => { if (d) { S.t = d.t; S.day = d.day; } };
   const reset = () => { S.t = DAY_LEN * 0.30; S.day = 1; };
-  return { S, DAY_LEN, frac, isNight, moonPhase, isFullMoon, moonName, clock, darkness, update,
+  return { S, DAY_LEN, frac, isNight, nightDay, daysToMoonNight, moonPhase, isFullMoon, moonName, clock, darkness, update,
     advanceToMorning, advanceToTimeOfDay, advanceToMoonNight, advanceToNextNight, advanceToNextMorning,
     save, load, reset };
 })();

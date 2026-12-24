@@ -1,7 +1,7 @@
 'use strict';
 // メニュー群: 全画面メニュー・ショップ・掲示板(パッチノート)
 G.menus = (() => {
-  const S = { tab: 'items', page: 0, shopNpc: null, shopMode: 'buy', boardTab: 'posts', boardPage: 0, assign: null };
+  const S = { tab: 'items', questTab: 'now', page: 0, shopNpc: null, shopMode: 'buy', boardTab: 'posts', boardPage: 0, assign: null };
 
   const open = () => {
     S.tab = 'items'; S.page = 0; G.game.pushMode('menu'); G.audio.sfx('open');
@@ -30,6 +30,7 @@ G.menus = (() => {
       usable ? `→ 「${btnLabel}」を実行しますか?(ダイアログを進めると実行)` : '(このアイテムは行動に使えません)',
     ], usable ? doIt : null);
   };
+  const openTab = tab => { open(); S.tab = tab; };
   const openBoard = () => { S.boardTab = 'posts'; S.boardPage = 0; G.game.pushMode('board'); };
 
   // ---- 描画部品 ----
@@ -58,7 +59,7 @@ G.menus = (() => {
     // 操作ヒント(常設)
     ctx.fillStyle = 'rgba(200,216,235,.55)'; ctx.font = '10px "Hiragino Kaku Gothic ProN", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('ボタンをクリック / タップで選択 ・ 閉じるのは Esc / M か 右下の「✕閉じる」', px + pw / 2, py + ph + (py + ph + 14 < h ? 14 : -6));
+    ctx.fillText(G.input.touchMode ? '' : 'クリックで選択 ・ Esc / M で閉じる', px + pw / 2, py + ph + (py + ph + 14 < h ? 14 : -6));
     ctx.textAlign = 'left';
     return { px, py, pw, ph };
   };
@@ -67,10 +68,10 @@ G.menus = (() => {
     if (S.page >= pages) S.page = pages - 1;
     if (pages > 1) {
       // 指で確実に押せる大きなページ送りボタン
-      btn(ctx, px + pw / 2 - 110, py + ph - 52, 80, 42, '◀ 前', () => { S.page = (S.page + pages - 1) % pages; G.audio.sfx('ui'); }, { bold: true, size: 14 });
-      btn(ctx, px + pw / 2 + 30, py + ph - 52, 80, 42, '次 ▶', () => { S.page = (S.page + 1) % pages; G.audio.sfx('ui'); }, { bold: true, size: 14 });
+      btn(ctx, px + 12, py + ph - 50, 72, 42, '◀ 前', () => { S.page = (S.page + pages - 1) % pages; G.audio.sfx('ui'); }, { bold: true, size: 14 });
+      btn(ctx, px + 142, py + ph - 50, 72, 42, '次 ▶', () => { S.page = (S.page + 1) % pages; G.audio.sfx('ui'); }, { bold: true, size: 14 });
       ctx.fillStyle = '#ffd75e'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(`${S.page + 1} / ${pages} ページ`, px + pw / 2, py + ph - 26);
+      ctx.fillText(`${S.page + 1} / ${pages}`, px + 113, py + ph - 24);
       ctx.textAlign = 'left';
     }
     return S.page;
@@ -117,7 +118,7 @@ G.menus = (() => {
       btn(ctx, px + i * tw + 2, py + 8, tw - 4, 30, label, () => { S.tab = id; S.page = 0; S.assign = null; G.audio.sfx('ui'); },
         { active: S.tab === id, size: Math.min(12, tw / label.length * 0.9) });
     });
-    btn(ctx, px + pw - 106, py + ph - 42, 96, 30, '✕ 閉じる (M)', close, { danger: true, size: 12 });
+    btn(ctx, px + pw - 110, py + ph - 50, 98, 42, G.input.touchMode ? '✕ 閉じる' : '✕ 閉じる (M)', close, { danger: true, size: 13 });
     const cy = py + 52;
 
     if (S.tab === 'items') {
@@ -284,63 +285,57 @@ G.menus = (() => {
     }
 
     if (S.tab === 'quests') {
-      let y = cy;
-      ctx.fillStyle = '#94ecd8'; ctx.font = 'bold 13px sans-serif';
-      ctx.fillText('進行中', px + 16, y); y += 10;
-      const act = Object.keys(G.quests.active);
-      if (!act.length) { ctx.fillStyle = '#9aa3b2'; ctx.font = '11px sans-serif'; ctx.fillText('(なし)', px + 20, y + 16); y += 30; }
-      for (const id of act) {
-        const q = G.DATA.quests[id], a = G.quests.active[id];
-        if (!q) continue;
-        ctx.fillStyle = q.ex ? 'rgba(160,80,220,.12)' : 'rgba(255,255,255,.05)';
-        ctx.fillRect(px + 12, y + 6, pw - 24, 54);
-        if (q.ex) {
-          ctx.fillStyle = '#c9a0ff'; ctx.font = 'bold 9px sans-serif';
-          ctx.fillText('UNIQUE SCENARIO EX', px + 20, y + 18);
-        }
-        ctx.fillStyle = '#eef2f8'; ctx.font = 'bold 13px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(q.name, px + 20, y + 34);
-        ctx.fillStyle = '#c8d8eb'; ctx.font = '11px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText('▶ ' + q.stages[a.stage].text, px + 20, y + 52);
-        y += 66;
-      }
-      y += 10;
-      // ---- 七凶星・世界フラグの進捗(隠しシナリオの手がかり) ----
-      const f = G.quests.flags;
-      const mark = ok => ok ? '✅' : '⬜';
-      ctx.fillStyle = '#c9a0ff'; ctx.font = 'bold 13px sans-serif';
-      ctx.fillText('七凶星の記録(六つの記録+新月の夜で最終層が開く)', px + 16, y); y += 6;
-      const records = [
-        ['宵闇のフェンリード遭遇(呪印保持で夜のメンハ夜森)', f.fenreed_met],
-        ['星鋼の遺構開放(カガチ丸を討つ)', f.starsteel_open],
-        ['天冠ソルドレイクとの盟約(dragon_pact)', f.dragon_pact],
-        ['深淵開放・ヨグリム(abyss_open)', f.abyss_open],
-        ['世界の調律・カンタービレ(attunement)', f.attunement],
-        ['無貌のカガミ討伐(kagami_slain)', f.kagami_slain],
-      ];
-      ctx.font = '11px "Hiragino Kaku Gothic ProN", sans-serif';
-      for (const [name, ok] of records) {
-        ctx.fillStyle = ok ? '#7ee0a3' : '#9aa3b2';
-        ctx.fillText(`  ${mark(ok)} ${name}`, px + 20, y + 14); y += 16;
-      }
-      const done = records.filter(r => r[1]).length;
-      const moonOK = G.time.moonPhase() === 0 && G.time.isNight();
-      ctx.fillStyle = done >= 6 ? (moonOK ? '#ffd75e' : '#c9a0ff') : '#9aa3b2';
-      ctx.fillText(`  現在: ${done}/6 記録 ・ 月齢${G.time.moonName()} / ${G.time.isNight() ? '夜' : '昼'}`, px + 20, y + 14);
-      y += 20;
-      if (done >= 6 && !moonOK) {
-        ctx.fillStyle = '#ffd75e';
-        ctx.fillText('  → 宿屋で「次の新月の夜まで」を選び、遺構の廟(x17,y21付近)で調べる', px + 20, y + 14);
-        y += 16;
-      }
-      y += 6;
-      ctx.fillStyle = '#94ecd8'; ctx.font = 'bold 13px sans-serif';
-      ctx.fillText('達成済み', px + 16, y); y += 8;
-      ctx.fillStyle = '#9aa3b2'; ctx.font = '11px "Hiragino Kaku Gothic ProN", sans-serif';
-      for (const id of Object.keys(G.quests.completed)) {
-        const q = G.DATA.quests[id];
-        if (!q) continue;
-        ctx.fillText(`✔ ${q.name}${q.ex ? ' 【EX】' : ''}`, px + 20, y + 14); y += 18;
+      const KG = '"Hiragino Kaku Gothic ProN", sans-serif';
+      const top = cy - 10, sw = (pw - 24 - 12) / 3;
+      [['now', '次の目的'], ['records', `六つの記録 ${G.Guide.recordCount()}/6`], ['done', '達成済み']].forEach(([id, label], i) => {
+        btn(ctx, px + 12 + i * (sw + 6), top, sw, 30, label, () => { S.questTab = id; S.page = 0; G.audio.sfx('ui'); }, { active: S.questTab === id, size: 12 });
+      });
+      const bodyY = top + 40, bodyH = py + ph - 56 - bodyY;
+      if (S.questTab === 'now') {
+        const nx = G.Guide.next();
+        ctx.font = `12px ${KG}`;
+        const dl = G.ui.wrapLines(ctx, nx.detail, pw - 48), nh = 34 + dl.length * 17;
+        ctx.fillStyle = 'rgba(255,215,94,.10)'; ctx.beginPath(); ctx.roundRect(px + 12, bodyY, pw - 24, nh, 8); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,215,94,.5)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = '#ffd75e'; ctx.font = `bold 14px ${KG}`; ctx.fillText(nx.title, px + 24, bodyY + 21);
+        ctx.fillStyle = '#d8e0ec'; ctx.font = `12px ${KG}`; dl.forEach((l, i) => ctx.fillText(l, px + 24, bodyY + 41 + i * 17));
+        const act = Object.keys(G.quests.active).filter(id => G.DATA.quests[id]);
+        const ly = bodyY + nh + 10, rowH = 46;
+        const per = Math.max(1, Math.floor((bodyY + bodyH - ly - 14) / rowH));
+        ctx.fillStyle = '#94ecd8'; ctx.font = 'bold 12px sans-serif';
+        ctx.fillText(act.length ? '受注中のクエスト' : '受注中のクエストはない', px + 16, ly + 6);
+        const pg = pager(ctx, px, py, pw, ph, act.length, per);
+        act.slice(pg * per, pg * per + per).forEach((id, i) => {
+          const q = G.DATA.quests[id], a = G.quests.active[id], y = ly + 14 + i * rowH;
+          ctx.fillStyle = q.ex ? 'rgba(160,80,220,.16)' : 'rgba(255,255,255,.05)';
+          ctx.fillRect(px + 12, y, pw - 24, rowH - 5);
+          ctx.fillStyle = q.ex ? '#d9bcff' : '#eef2f8'; ctx.font = `bold 12px ${KG}`; ctx.fillText(q.name, px + 20, y + 16);
+          ctx.fillStyle = '#c8d8eb'; ctx.font = `11px ${KG}`;
+          const tl = G.ui.wrapLines(ctx, q.stages[a.stage].text + (a.n ? `(${a.n})` : ''), pw - 44);
+          ctx.fillText(tl[0] + (tl.length > 1 ? '…' : ''), px + 20, y + 33);
+        });
+      } else if (S.questTab === 'records') {
+        const rs = G.Guide.records(), all = rs.every(r => r.ok);
+        const cols = pw > 560 ? 2 : 1, rowH = Math.min(46, (bodyH - 34) / Math.ceil(rs.length / cols)), cw = (pw - 24) / cols;
+        rs.forEach((r, i) => {
+          const x = px + 12 + (i % cols) * cw, y = bodyY + Math.floor(i / cols) * rowH;
+          ctx.fillStyle = r.ok ? 'rgba(126,224,163,.12)' : 'rgba(255,255,255,.05)'; ctx.fillRect(x, y, cw - 4, rowH - 4);
+          ctx.fillStyle = r.ok ? '#7ee0a3' : '#eef2f8'; ctx.font = `bold 12px ${KG}`; ctx.fillText(`${r.ok ? '✅' : '⬜'} ${r.name}`, x + 8, y + 16);
+          ctx.fillStyle = '#9aa3b2'; ctx.font = `10px ${KG}`;
+          const hl = G.ui.wrapLines(ctx, r.ok ? '記録済み' : r.how, cw - 40); ctx.fillText(hl[0] + (hl.length > 1 ? '…' : ''), x + 28, y + 31);
+        });
+        ctx.fillStyle = all ? '#ffd75e' : '#c9a0ff'; ctx.font = `11px ${KG}`;
+        G.ui.wrapText(ctx, all ? '六つそろった。新月の夜に、星鋼の遺構の最深部の床を調べよう。' : '六つそろえて新月の夜に星鋼の遺構の最深部へ行くと、最後の扉が開く。',
+          px + 16, bodyY + Math.ceil(rs.length / cols) * rowH + 14, pw - 32, 15);
+      } else {
+        const ids = Object.keys(G.quests.completed).filter(id => G.DATA.quests[id]);
+        const per = Math.max(3, Math.floor(bodyH / 24)), pg = pager(ctx, px, py, pw, ph, ids.length, per);
+        ctx.font = `12px ${KG}`; ctx.fillStyle = '#c8d8eb';
+        if (!ids.length) ctx.fillText('まだない', px + 20, bodyY + 16);
+        ids.slice(pg * per, pg * per + per).forEach((id, i) => {
+          const q = G.DATA.quests[id];
+          ctx.fillStyle = q.ex ? '#d9bcff' : '#c8d8eb'; ctx.fillText(`✔ ${q.name}`, px + 20, bodyY + 16 + i * 24);
+        });
       }
     }
 
@@ -584,5 +579,5 @@ G.menus = (() => {
     }
   };
 
-  return { open, close, openShop, openBoard, draw, drawShop, drawBoard };
+  return { open, openTab, close, openShop, openBoard, draw, drawShop, drawBoard };
 })();
