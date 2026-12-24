@@ -168,6 +168,10 @@ section('呪印: 武器を封じられたセーブは、読み込めば武器を
   const acc = d3.player.equipment.acc2, had = d3.player.inventory[acc] || 0; loadData(d3);
   ok(!G.player.equipment.acc2 && (G.player.inventory[acc] || 0) === had + 1, '移った先の装備は、失われず持ち物に戻る');
 });
+section('奈落の上で保存したデータは、近い足場から再開できる', () => {
+  G.player.level = 12; enter('tenkan_peak', 14, 22); const d = saveNow(); d.player.hp = G.player.hpMax; d.player.x = 2.5 * TL; d.player.y = 21.5 * TL; loadData(d); secs(1);
+  ok(!G.player.dead && !G.world.isSolidFor(G.world.tile(...tile()), null) && Math.hypot(tile()[0] - 2, tile()[1] - 21) < 5, `壁の中や遠くへ飛ばされない(${tile()})`);
+});
 section('装飾: 片方が封じられても、もう片方に着けられる', () => {
   const [a, b] = Object.keys(G.DATA.items).filter(i => G.DATA.items[i].type === 'acc' && !G.DATA.items[i].reqFlag);
   for (const [sealed, open] of [['acc1', 'acc2'], ['acc2', 'acc1']]) {
@@ -184,7 +188,7 @@ section('仲間モンスターと救援フレンドは、戦う気のない相�
     G.Pet.load({ list: [{ defId: 'slime', nick: 'ぽち', level: 5, exp: 0, hp: 200, hpMax: 200, atk: 30 }], active: [0] }); G.Pet.summonAll();
     G.world.add(G.NPC.createAlly({ name: 'テスト友', style: '剣士', greeting: '', farewell: '' }));
     secs(6); ok(!e.dead && e.hp === hp && !e.hostile, `${G.DATA.enemies[id].name}: 6秒そばにいてもHPが減らない(${e.hp}/${hp})`);
-    G.Combat.playerHit(e, { mult: 0.1 }); const h2 = e.hp; secs(6); ok(e.hp < h2, '自分が挑んだあとは、一緒に戦ってくれる'); e.dead = true; pass();
+    G.Combat.playerHit(e, { mult: 0.1 }); const h2 = e.hp; for (let k = 0; k < 40 && e.hp >= h2; k++) secs(1); /* 飛び回る相手に追いつくまで待つ */ ok(e.hp < h2, '自分が挑んだあとは、一緒に戦ってくれる'); e.dead = true; pass();
   }
 });
 
