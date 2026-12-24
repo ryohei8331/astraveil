@@ -115,6 +115,18 @@
       },
     },
     {
+      // 宝物庫の横穴を塞いだため、中(や塞いだ壁の位置)で保存していた人を門の外へ出す。座標はロードの最後に戻るので一拍待つ
+      id: 'trig_ruins_vault', on: 'enter', repeat: true,
+      check: d => d.zone === 'ruins',
+      run: d => G.game.defer(0, () => {
+        const p = G.player, tx = Math.floor(p.x / G.TILE), ty = Math.floor(p.y / G.TILE);
+        if (G.world.zoneId !== d.zone || tx < 26 || tx > 32 || ty < 16 || ty > 23) return;
+        if (G.quests.flags.starsteel_open && !G.world.isSolidFor(G.world.tile(tx, ty), p)) return; // 門が開いていれば歩いて出られる
+        p.x = 24.5 * G.TILE; p.y = 19.5 * G.TILE;
+        p.lastSafe = { x: p.x, y: p.y };
+      }),
+    },
+    {
       id: 'trig_lunaria', on: 'enter',
       check: d => d.zone === 'lunaria',
       run: () => {
