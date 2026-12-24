@@ -128,7 +128,10 @@ G.Magic = (() => {
           G.fx.burst(tx, ty, '#f5e663', 20, 190); G.fx.ring(tx, ty, '#f5e663', 60, 0.4);
           for (const e of G.world.near(tx, ty, 55, x => x.kind === 'enemy' && !x.dead)) {
             G.Combat.playerHit(e, { magic: true, raw: dmg, element: 'volt' });
-            e.stunT = Math.max(e.stunT || 0, 1.0);
+            // 強敵は短く痺れたあと、しばらく耐性がつく(落雷の連打で完封できないように)
+            if (!e.def.boss && !e.def.unique) e.stunT = Math.max(e.stunT || 0, 1.0);
+            else if (!(e.stunImm > 0)) { e.stunT = 0.5; e.stunImm = 6; }
+            else G.fx.float(e.x, e.y - 50, '痺れに耐えた', { color: '#9aa3b2', size: 11 });
           }
           G.world.notifyNoise(tx, ty, 260);
         }

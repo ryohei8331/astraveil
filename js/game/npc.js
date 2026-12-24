@@ -85,7 +85,7 @@ G.NPC = (() => {
       kind: 'prop', x: p.x * G.TILE + 16, y: p.y * G.TILE + 16, r: 12, dead: false, t: 0,
       update(dt) { this.t += dt; },
     };
-    if (p.type === 'sign') return { ...base, interact() { G.audio.sfx('ui'); G.dialog.open('立て看板', Array.isArray(p.text) ? p.text : [p.text]); },
+    if (p.type === 'sign') return { ...base, interact() { G.audio.sfx('ui'); const t = typeof p.text === 'function' ? p.text() : p.text; G.dialog.open('立て看板', Array.isArray(t) ? t : [t]); },
       draw(ctx, cam) {
         const px = this.x - cam.x, py = this.y - cam.y;
         ctx.fillStyle = '#6b5138'; ctx.fillRect(px - 2.5, py - 10, 5, 14);
@@ -328,6 +328,7 @@ G.NPC = (() => {
         this.target = null;
         let best = 240;
         for (const f of foes) {
+          if (f.untargetable || f.dormant || G.Enemy.peaceful(f)) continue;
           const d = G.U.dist(this.x, this.y, f.x, f.y);
           if (d < best) { best = d; this.target = f; }
         }

@@ -129,7 +129,7 @@
     scatter(m, 'h', 46, 2, 2, 30, 20);
     scatter(m, ',', 40, 2, 2, 30, 20);
     scatter(m, 'T', 10, 2, 2, 30, 20);
-    vline(m, 17, 0, 4, '='); hline(m, 16, 18, 1, '='); hline(m, 16, 18, 0, '=');
+    vline(m, 17, 0, 4, '='); hline(m, 16, 18, 1, '='); hline(m, 16, 18, 0, '='); // 北口(外周の木まで開ける)
     Z['numano'] = {
       name: '泥濘の沼野', biome: 'swamp', mood: 'dungeon',
       map: S(m),
@@ -285,7 +285,8 @@
     // 星鋼の門(世界フラグで開く宝物庫)
     rect(m, 26, 16, 7, 8, 'r');
     vline(m, 26, 17, 22, 'D');
-    hline(m, 15, 17, 1, 'r'); hline(m, 15, 17, 0, 'g');
+    hline(m, 26, 32, 16, '*'); hline(m, 26, 32, 23, '*'); // 宝物庫の上下を塞ぎ、入口を門だけにする
+    hline(m, 15, 17, 1, 'r'); hline(m, 15, 17, 0, 'g'); // 北口(外周の瓦礫まで開ける)
     Z['ruins'] = {
       name: '星鋼の遺構', biome: 'ruins', mood: 'boss', dark: true, gateFlag: 'starsteel_open',
       map: S(m),
@@ -321,7 +322,7 @@
       ],
       props: [
         { type: 'board', x: 14, y: 7 },
-        { type: 'sign', x: 10, y: 2, text: '西: 水晶巣崖 / 東: 港湾都市クインシア(街道崩落中)' },
+        { type: 'sign', x: 10, y: 2, text: () => `西: 水晶巣崖 / 東: 港湾都市クインシア${G.quests.flags.starsteel_open ? '' : '(街道崩落中)'}` },
         { type: 'rest', x: 14, y: 13 },
       ],
       exits: [

@@ -6,11 +6,16 @@ const path = require('path');
 const vm = require('vm');
 
 // ---- 乱数を固定(フレーク排除・再現可能なテストに) ----
-let __seed = 123456789;
+let __seed = +process.env.SMOKE_SEED || 123456789; // SMOKE_SEED を変えると別の乱数でも確かめられる
 Math.random = () => {
   __seed = (__seed * 1103515245 + 12345) & 0x7fffffff;
   return __seed / 0x7fffffff;
 };
+
+// ---- 時計も固定(実時間が混ざると、更新回数が実行ごとにずれて結果が変わる) ----
+let simT = 1000;
+performance.now = () => simT;
+Date.now = () => 1700000000000 + simT;
 
 // ---- ブラウザAPIスタブ ----
 const noop = () => { };
@@ -61,10 +66,13 @@ const ok = (cond, label) => {
   if (cond) console.log('  ok:', label);
   else { failures++; console.error('  FAIL:', label); }
 };
-// main.jsのループは起動時のperformance.now()を基準にするため、同じ起点から刻む
-// (0起点だと起動ジッター分のフレームが食われ、実行ごとに挙動がズレる)
-let simT = performance.now();
-const frames = n => { for (let i = 0; i < n; i++) { simT += 16.7; rafCb(simT); } };
+// 操作しないプレイヤーがボスに倒されると街へ戻され、以後の確認が総崩れになる。時間を進める間だけ、倒れない程度の痛さに抑える
+// (hitPlayerを直接呼ぶ死亡テストはそのまま倒れる)
+const frames = n => {
+  const hit = G.Combat.hitPlayer;
+  G.Combat.hitPlayer = (dmg, ...rest) => hit(Math.min(dmg, Math.max(0, G.player.hp - 1) * 0.4), ...rest); // 0.4: 透過ダメージ等の上乗せ分の余裕
+  try { for (let i = 0; i < n; i++) { simT += 16.7; rafCb(simT); } } finally { G.Combat.hitPlayer = hit; }
+};
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const findEnt = pred => G.world.entities.find(pred);
 

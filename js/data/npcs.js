@@ -86,7 +86,7 @@
   def('alba_shop', {
     name: '雑貨屋 バルド', look: { body: '#5c6a3a', hair: '#3a2c22' }, emblem: '🛒',
     onTalk(npc) { G.menus.openShop(npc.def); },
-    shop: ['bread', 'meat_skewer', 'ration', 'potion_s', 'antidote', 'shovel', 'wooden_sword', 'leather_armor', 'scroll_tensen', 'tome_aqua'],
+    shop: ['bread', 'meat_skewer', 'ration', 'potion_s', 'antidote', 'shovel', 'wooden_sword', 'iron_sword', 'leather_armor', 'scroll_tensen', 'tome_aqua'],
   });
   def('alba_inn', inn('宿屋の女将 モナ', 30, { body: '#7a5c3a', hair: '#6e5540' }));
   def('alba_elder', {
@@ -143,9 +143,21 @@
   // ---- テルツェ ----
   def('theo_scholar', {
     name: '書見のロータス セオ', look: { body: '#3a4a6a', hair: '#8a8a9a' }, emblem: '📖', nameColor: '#a8c8f0',
-    questMark() { return !Q().active.q_ruins_probe && !Q().completed.q_ruins_probe; },
+    questMark() { const a = Q().active.q_ruins_probe; return a ? a.stage === 2 : !Q().completed.q_ruins_probe; },
     onTalk(npc, p) {
-      if (!Q().active.q_ruins_probe && !Q().completed.q_ruins_probe) {
+      const probe = Q().active.q_ruins_probe;
+      if (Q().flags.starsteel_open && !Q().completed.q_ruins_probe && (!probe || probe.stage < 2)) {
+        // 依頼より先に廟守を倒していた場合: その場で報告を済ませる
+        G.dialog.open(npc.def.name, [
+          !probe && '私は設定考証クラン「書見のロータス」の者です。星鋼の遺構の「廟守」を調べてくれる人を探していまして……',
+          '——え?廟守を、もう倒した?',
+          '星鋼の封印が解けたのは、あなたのおかげだったのですね。調査の報酬です。ぜひ受け取ってください。',
+        ], () => {
+          Q().start('q_ruins_probe');
+          const a = Q().active.q_ruins_probe;
+          if (a) { a.stage = 2; Q().advance('q_ruins_probe'); }
+        });
+      } else if (!Q().active.q_ruins_probe && !Q().completed.q_ruins_probe) {
         G.dialog.open(npc.def.name, [
           '私は設定考証クラン「書見のロータス」の者です。星鋼紀の謎を追っています。',
           '水晶巣崖の南、星鋼の遺構の最深部に「廟」がある。あれを守る亡霊武者——我々は「廟守」と呼んでいます。',

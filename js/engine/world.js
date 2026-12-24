@@ -25,7 +25,8 @@ G.world = (() => {
     if (SOLID_ALL.has(c)) return true;
     if (c === '^') return !(ent && ent.canClimb);
     if (c === '~') return !(ent && (ent.waterWalk || ent.airborne || ent.flying));
-    if (c === '_') return !!(ent && ent.kind !== 'player' && !ent.flying); // 敵は奈落に入らない
+    // 敵は奈落に入らない。プレイヤーも落ちた直後(スティックを離すまで)は縁で止まる
+    if (c === '_') return !!(ent && !ent.flying && (ent.kind !== 'player' || (ent.pitGuard && !ent.airborne)));
     if (c === 'D') return !(W.zone.gateFlag && G.quests && G.quests.flags[W.zone.gateFlag]);
     if (c === 'M') return !(G.time.isFullMoon() && G.time.isNight());
     return false;
@@ -66,6 +67,36 @@ G.world = (() => {
     }
     return null;
   };
+  const standable = (tx, ty) => { const c = tile(tx, ty); return !isSolidFor(c, null) && c !== '_' && c !== 'l' && c !== '~'; };
+  // いちばん近い、立てるタイルの中心(奈落の上や壁の中で保存されたデータの復帰先)
+  const nearestOpen = (x, y) => {
+    if (standable(Math.floor(x / T), Math.floor(y / T))) return { x, y };
+    let best = { x, y }, bd = Infinity;
+    for (let ty = 0; ty < W.th; ty++) for (let tx = 0; tx < W.tw; tx++) {
+      const cx = (tx + 0.5) * T, cy = (ty + 0.5) * T, d = G.U.dist(x, y, cx, cy);
+      if (d < bd && standable(tx, ty)) { bd = d; best = { x: cx, y: cy }; }
+    }
+    return best;
+  };
+  // プレイヤーが歩いて min〜max マスで着ける場所を1つ選ぶ(出口と、ほかの「調べる」対象の上は避ける)。無ければ足元
+  const reachablePos = (min, max) => {
+    const s = G.player.lastSafe, sx = Math.floor(s.x / T), sy = Math.floor(s.y / T);
+    const onExit = (x, y) => (W.zone.exits || []).some(e => x >= e.x && x < e.x + (e.w || 1) && y >= e.y && y < e.y + (e.h || 1));
+    const seen = new Set([sx + ',' + sy]), q = [[sx, sy, 0]], hits = [], open = []; // open: 人混みから2マス以上離れた場所(優先)
+    for (let i = 0; i < q.length; i++) {
+      const [x, y, d] = q[i], pos = { x: (x + 0.5) * T, y: (y + 0.5) * T };
+      if (d >= min) {
+        const gap = Math.min(...W.entities.map(e => e.interact ? G.U.dist(e.x, e.y, pos.x, pos.y) : Infinity));
+        if (gap >= T) hits.push(pos);
+        if (gap >= T * 2) open.push(pos);
+      }
+      if (d < max) for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        if (seen.has(nx + ',' + ny) || !standable(nx, ny) || onExit(nx, ny)) continue;
+        seen.add(nx + ',' + ny); q.push([nx, ny, d + 1]);
+      }
+    }
+    return open.length ? G.U.choice(open) : hits.length ? G.U.choice(hits) : { x: s.x, y: s.y };
+  };
 
   const condOk = name => !name || (G.quests && G.quests.conds[name] && G.quests.conds[name]());
 
@@ -103,7 +134,8 @@ G.world = (() => {
     }
     if (G.player) {
       G.player.x = px * T + T / 2; G.player.y = py * T + T / 2;
-      G.player.airborne = false;
+      G.player.airborne = false; G.player.pitGuard = false;
+      G.player.lastSafe = nearestOpen(G.player.x, G.player.y); // 前のゾーンの座標へ戻されないように
       G.cam.x = G.player.x - innerWidth / 2; G.cam.y = G.player.y - innerHeight / 2;
     }
     G.audio.setMood(def.mood || 'field');
@@ -428,6 +460,6 @@ G.world = (() => {
     get animT() { return W.animT; },
     get bossActive() { return W.bossActive; }, set bossActive(e) { W.bossActive = e; },
     tile, isSolidFor, solidAtPx, moveEntity, tileUnder, load, add, spawnEnemy,
-    enemies, near, interactables, notifyNoise, dropPickup, onEnemyDeath, update, draw, randOpenPos,
+    enemies, near, interactables, notifyNoise, dropPickup, onEnemyDeath, update, draw, randOpenPos, nearestOpen, reachablePos,
   };
 })();

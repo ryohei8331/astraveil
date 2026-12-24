@@ -243,7 +243,7 @@
   const edef = (id, o) => { E[id] = { id, ...o }; };
   edef('sordrake', {
     name: '天冠のソルドレイク', title: '七凶星', ai: 'dragon', shape: 'dragon', color: '#c8a832', eyeColor: '#fff',
-    hp: 2600, atk: 34, def: 22, speed: 95, r: 20, exp: 5000, stella: 66666, sight: 400,
+    hp: 5000, atk: 34, def: 22, speed: 95, r: 20, exp: 5000, stella: 66666, sight: 400,
     boss: true, unique: true, noKnockback: true, deathFlag: 'dragon_pact', resist: ['fire'],
     drops: [{ item: 'dragon_scale', p: 1, qty: 4 }, { item: 'dragon_crown_shard', p: 1 }],
   });
@@ -260,7 +260,7 @@
   });
   edef('cantabile', {
     name: '詠奏のカンタービレ', title: '七凶星', ai: 'maestro', shape: 'lich', color: '#6a4a8a', eyeColor: '#c9a0ff',
-    hp: 1800, atk: 28, def: 14, speed: 90, r: 13, exp: 5000, stella: 44444, sight: 400,
+    hp: 5000, atk: 28, def: 14, speed: 90, r: 13, exp: 5000, stella: 44444, sight: 400,
     boss: true, unique: true, deathFlag: 'attunement',
     drops: [{ item: 'score_fragment', p: 1, qty: 3 }, { item: 'metronome_heart', p: 1 }],
   });
@@ -310,7 +310,7 @@
     rect(m, 10, 2, 10, 8, ','); // 山頂の祭壇平原
     rect(m, 13, 4, 4, 3, 'g');
     rect(m, 13, 22, 4, 2, '.'); put(m, 14, 23, '='); put(m, 15, 23, '=');
-    rect(m, 14, 20, 2, 3, '='); // 山頂へ続く足場
+    rect(m, 14, 20, 2, 3, '='); // 到着地と峰をつなぐ橋(天狗跳びが無くても渡れる)
     Z['tenkan_peak'] = {
       name: '天冠の峰', biome: 'moon', mood: 'mystic', fallHeight: 26,
       map: S2(m),
@@ -420,18 +420,22 @@
         const z = G.DATA.zones[d.zone];
         return f.fenreed_met && f.starsteel_open && f.dragon_pact && !f.attunement
           && z && !z.town && !z.underwater
-          && G.time.isNight() && f.melody_day !== G.time.S.day;
+          && G.time.isNight();
       },
       run: d => {
-        G.quests.flags.melody_day = G.time.S.day;
         G.game.defer(2.0, () => {
-          if (G.game.mode !== 'play') return;
-          const p = G.player;
+          // 待っている間に別の場所へ移った/すでに鳴っているなら重ねない
+          if (G.game.mode !== 'play' || G.world.zoneId !== d.zone || G.world.entities.some(e => e.melody && !e.dead)) return;
+          const pos = G.world.reachablePos(2, 3);
           G.ui.chat('[WORLD] どこかから、旋律が聞こえる…');
-          G.ui.exBanner('夜のどこかで、誰かが「調律」を始めた');
+          // 大きな演出は一晩に一度。音符そのものは、夜のあいだ場所を移るたびに現れる
+          if (G.quests.flags.melody_day !== G.time.nightDay()) {
+            G.quests.flags.melody_day = G.time.nightDay();
+            G.ui.exBanner('夜のどこかで、誰かが「調律」を始めた');
+          } else G.ui.toast('近くで旋律「♪」が鳴っている');
           G.audio.sfx('howl');
           G.world.add({
-            kind: 'prop', x: p.x + G.U.rnd(-120, 120), y: p.y + G.U.rnd(-120, 120), r: 14, t: 0, dead: false,
+            kind: 'prop', melody: true, x: pos.x, y: pos.y, r: 14, t: 0, dead: false,
             update(dt2) { this.t += dt2; if (this.t > 90) this.dead = true; },
             interact() {
               G.audio.sfx('warp');

@@ -65,7 +65,8 @@ G.Items = (() => {
     if (!it) return false;
     let slot = slotOf(it);
     if (!slot) { // アクセサリは空きへ
-      slot = !p.equipment.acc1 ? 'acc1' : !p.equipment.acc2 ? 'acc2' : 'acc1';
+      const open = ['acc1', 'acc2'].filter(s => !p.curse.sealed.includes(s)); // 呪印で封じられた枠は候補にしない
+      slot = open.find(s => !p.equipment[s]) || open[0] || 'acc1';
     }
     if (p.curse.sealed.includes(slot)) {
       G.ui.toast(`呪印がスロット【${slotName(slot)}】を封じている…!`);

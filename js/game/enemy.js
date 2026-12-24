@@ -17,6 +17,8 @@ G.Enemy = (() => {
     e.facing = a;
     return G.world.moveEntity(e, Math.cos(a) * spd * dt, Math.sin(a) * spd * dt);
   };
+  // 手を出すまで戦わない相手(月兎・調停者)。仲間モンスターや救援フレンドは勝手に襲わない
+  const peaceful = e => (e.def.ai === 'rabbit_unique' || e.def.ai === 'dragon') && !e.hostile;
   const effSpeed = e => e.speed * (e.slowT > 0 ? 0.5 : 1) * (e.enrage ? 1.4 : 1);
   const contact = (e, mult = 1, label) => {
     const p = G.player;
@@ -375,12 +377,22 @@ G.Enemy = (() => {
       const p = G.player;
       // 昼になったら消える(神出鬼没)
       if (!G.time.isNight()) { e.escape('朝日とともに黒狼は消えた'); return; }
-      // HP35%で離脱 + 条件を満たしていれば呪印(仕様: 特定パフォーマンスでマーキング)
-      if (e.hp < e.hpMax * 0.35 && !e.def.shadow) {
+      // HP35%で値踏み: 1戦に1度だけ呪印の判定(仕様: 特定パフォーマンスでマーキング)。
+      // 初めて追い詰めた時は撃退の報酬を残して離脱し、再戦では退かずに決着まで戦う
+      if (e.hp < e.hpMax * 0.35 && !e.def.shadow && !e.judged) {
+        e.judged = true;
         const dodges = p.dodgeCount - e.dodgeBase;
         if (dodges >= 6) G.quests.applyCurse();
-        e.escape('黒狼は闇に溶けた……値踏みするような眼だけを残して');
-        return;
+        if (!G.quests.flags.fenreed_repelled) {
+          G.quests.flags.fenreed_repelled = true;
+          G.ui.banner('宵闇のフェンリードを撃退した!');
+          G.ui.chat('[SYSTEM] 撃退報酬: 1,500ステラ / 宵闇の毛皮 — 次に会うとき、黒狼はもう退かないでしょう');
+          p.stella += 1500; p.gainExp(400); G.Items.give('wolf_shadowfur', 1);
+          e.escape('黒狼は闇に溶けた……値踏みするような眼だけを残して');
+          return;
+        }
+        G.ui.toast('黒狼が低く唸る——今度は、退かない');
+        G.audio.sfx('howl');
       }
       // 高速戦闘: 瞬間移動的なステップ + 三連撃
       e.stepCd = (e.stepCd || 0) - dt;
@@ -578,6 +590,7 @@ G.Enemy = (() => {
       },
       update(dt) {
         this.spawnT += dt;
+        if (this.stunImm > 0) this.stunImm -= dt;
         if (this.stunT > 0) { this.stunT -= dt; return; }
         if (this.slowT > 0) this.slowT -= dt;
         if (this.contactCd > 0) this.contactCd -= dt;
@@ -919,7 +932,7 @@ G.Enemy = (() => {
 
   // データファイルから新AIアーキタイプを追加できるように公開
   return {
-    create, spawnPoisonPool, AIS, bossStart,
+    create, spawnPoisonPool, AIS, bossStart, peaceful,
     helpers: { pickTarget, seek, effSpeed, contact, startLunge, chaseAndLunge, idleWander },
   };
 })();

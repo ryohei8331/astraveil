@@ -8,15 +8,19 @@ G.Guide = (() => {
   const has = id => G.Items.count(id) > 0;
 
   // ---- 六つの記録(アーカイヴ層の鍵) ----
+  // need: 先に済ませること [済んだか, 短い名前]。足りない間は how の代わりに「先に: …」を出す(画面は1行しか出せない)
   const RECORDS = [
-    { flag: 'fenreed_met', name: '宵闇のフェンリードと出会う', how: '新月の夜か「3」のつく日の夜、アルバ平原か水晶巣崖(Lv5から)' },
-    { flag: 'starsteel_open', name: '廟守のカガチマルを倒す', how: '星鋼の遺構の最深部(水晶巣崖の南口から)' },
-    { flag: 'dragon_pact', name: '天冠のソルドレイクに認められる', how: 'ルナリアの光の橋 → 天冠の峰' },
-    { flag: 'abyss_open', name: '深潭のヨグリムを倒す', how: 'クインシアの桟橋 → 深潭' },
-    { flag: 'attunement', name: '詠奏のカンタービレと奏でる', how: '夜に街の外を歩くと聞こえる旋律「♪」を調べる' },
-    { flag: 'kagami_slain', name: '無貌のカガミを倒す', how: '街に現れる「自分と同じ名前の人」に話しかける' },
+    { flag: 'fenreed_met', name: '宵闇のフェンリードと出会う', how: '新月か「3」のつく日の夜、アルバ平原に現れる', need: () => [[G.player.level >= 5, 'レベル5まで上げる']] },
+    { flag: 'starsteel_open', name: '廟守のカガチマルを倒す', how: '星鋼の遺構の最深部(水晶巣崖の南口から)', need: () => [[F().orochi_dead, '跳ねる森のオロチを倒す']] },
+    { flag: 'dragon_pact', name: '天冠のソルドレイクに認められる', how: 'ルナリアの光の橋 → 天冠の峰', need: () => [[F().starsteel_open, '廟守を倒す'], [F().lunaria_open, '遠環に月の道を開いてもらう']] },
+    { flag: 'abyss_open', name: '深潭のヨグリムを倒す', how: 'クインシアの桟橋の光の渦 → 深潭', need: () => [[F().dragon_pact, '竜に認められる'], [done('q_abyss'), '漁師ヤンの依頼']] },
+    { flag: 'attunement', name: '詠奏のカンタービレと奏でる', how: '夜、街の外の場所へ入ると現れる「♪」を調べる', need: () => [[F().fenreed_met, '狼の記録'], [F().starsteel_open, '廟守の記録'], [F().dragon_pact, '竜の記録']] },
+    { flag: 'kagami_slain', name: '無貌のカガミを倒す', how: '街に入ると現れる「自分と同じ名前の人」と話す', need: () => [[F().attunement, 'カンタービレと奏でる']] },
   ];
-  const records = () => RECORDS.map(r => ({ ...r, ok: !!F()[r.flag] }));
+  const records = () => RECORDS.map(r => {
+    const ok = !!F()[r.flag], lack = ok ? [] : r.need().filter(n => !n[0]).map(n => n[1]);
+    return { ...r, ok, locked: lack.length > 0, how: lack.length ? `先に: ${lack.join('・')}` : r.how };
+  });
   const recordCount = () => records().filter(r => r.ok).length;
 
   const isNewMoonNight = () => G.time.moonPhase() === 0 && G.time.isNight();
@@ -65,7 +69,7 @@ G.Guide = (() => {
     if (G.world.zoneId === 'hisono') {
       return G.player.equipment.weapon
         ? ['武器を外す', '武器を持つ者の前に、この庭の主は姿を見せない。メニュー →「装備」→ 武器の「外す」。']
-        : ['秘園の中央にいる「遠環」と話す', '武器を持たず、満月の夜のうちに話しかける。'];
+        : ['秘園の中央にいる「遠環」と話す', '武器を持たずに話しかける。'];
     }
     return ['満月の夜に、樹海の「月門」をくぐる', 'ブレンザールの宿屋で「満月の夜まで」を選び、北の千枝の樹海のいちばん北へ。入ったら武器を外すこと。'];
   };
@@ -76,16 +80,25 @@ G.Guide = (() => {
     if (q.stage === 0) return [`共鳴水晶片を集めてヤンに渡す(${Math.min(3, G.Items.count('crystal_shard'))}/3)`, '水晶巣崖の蠍が落とす。'];
     return ['もう一度ヤンと話す', '水晶を海に沈めてもらう。'];
   };
+  // 月の道が開いた直後は素手のまま。竜に挑む前に、武器を持ち直すよう伝える
+  const bareHanded = () => !G.player.equipment.weapon && Object.keys(G.player.inventory).some(id => (G.DATA.items[id] || {}).type === 'weapon');
+  const dragonStep = () => bareHanded()
+    ? ['武器を装備し直し、「ソルドレイク」に挑む', 'メニュー →「装備」で武器を持つ。それからルナリアの中央にかかる光の橋を調べて天冠の峰へ。ルナリアへは「地図」からも行ける。']
+    : ['天冠の峰の「ソルドレイク」に挑む', 'ルナリアの中央にかかる光の橋を調べて天冠の峰へ。ルナリアへはメニューの「地図」からいつでも戻れる。'];
   const STEPS = [
     { ok: () => done('q_first_steps'), get: () => ['ギルド受付のミレイユと話す', 'アルバの街の広場、北西のギルド会館の前にいる。'] },
-    { ok: () => F().orochi_dead, get: () => ['跳ねる森の主「暴食のオロチ」を倒す', 'アルバの街 → 東のアルバ平原 → 東の跳ねる森。厳しければ平原でレベルを上げ、雑貨屋で回復薬を買う。'] },
-    { ok: () => F().starsteel_open, get: () => ['星鋼の遺構の「廟守のカガチマル」を倒す', 'ブレンザールの東の水晶巣崖 → 南口から遺構へ → 光る床をたどった最深部。'] },
-    { ok: () => F().fenreed_met, get: () => ['「宵闇のフェンリード」と出会う', '新月の夜か「3」のつく日の夜、アルバ平原か水晶巣崖に必ず現れる(Lv5から)。倒さなくても、近づけば記録される。'] },
+    { ok: () => F().orochi_dead, get: () => ['跳ねる森の主「暴食のオロチ」を倒す', 'アルバの街 → 東のアルバ平原 → 東の跳ねる森。目安はLv5〜6。雑貨屋で鉄の剣と回復薬を用意し、魔法(長押し)も使う。'] },
+    { ok: () => F().starsteel_open || act('q_ruins_probe') || done('q_ruins_probe'), get: () => ['テルツェの学者セオと話す', 'ブレンザールの東の水晶巣崖 → さらに東のテルツェの街。街の北西にいて、「廟守」の調査を頼んでくる。'] },
+    { ok: () => F().starsteel_open, get: () => ['星鋼の遺構の「廟守のカガチマル」を倒す', 'テルツェの西の水晶巣崖 → 南口から遺構へ → 光る床をたどった最深部。'] },
+    { ok: () => F().fenreed_met, get: () => ['「宵闇のフェンリード」と出会う', '新月の夜か「3」のつく日の夜、アルバ平原か水晶巣崖に必ず現れる(Lv5から)。宿屋で「新月の夜まで」を選べる。倒さなくても、近づけば記録される。'] },
     { ok: () => F().lunaria_open, get: lunariaStep },
-    { ok: () => F().dragon_pact, get: () => ['天冠の峰の「ソルドレイク」に挑む', 'ルナリアの中央にかかる光の橋を調べて天冠の峰へ。'] },
+    { ok: () => F().visited_lunaria || F().dragon_pact, get: () => G.world.zoneId === 'hisono'
+      ? ['秘園の光の渦からルナリアへ入る', '秘園の右上にある光の渦を調べる。']
+      : ['満月の夜に、秘園からルナリアへ入る', '樹海のいちばん北の「月門」から秘園へ入り、右上の光の渦を調べる。宿屋で「満月の夜まで」を選べる。'] },
+    { ok: () => F().dragon_pact, get: dragonStep },
     { ok: () => F().abyss_open, get: abyssStep },
-    { ok: () => F().attunement, get: () => ['夜に聞こえる旋律「♪」を調べる', '夜、街の外の場所へ入ると近くに「♪」が現れる(一晩に一度)。宿屋で「次の夜まで」を選ぶと早い。'] },
-    { ok: () => F().kagami_slain, get: () => ['「自分と同じ名前の人」に話しかける', '街に入ると、ときどき紛れ込んでいる。いなければ街に入り直す。'] },
+    { ok: () => F().attunement, get: () => ['夜に聞こえる旋律「♪」を調べる', '夜、街の外の場所へ入ると、すぐ近くに「♪」が現れる。見失ったら別の場所へ移ればまた現れる。宿屋で「次の夜まで」を選べる。'] },
+    { ok: () => F().kagami_slain, get: () => ['「自分と同じ名前の人」に話しかける', 'どの街でも、入って少しすると近くに現れる。紫色の名前が目印。'] },
     { ok: () => F().archive_slain, get: () => ['新月の夜に、遺構の廟の床を調べる', '六つの記録がそろった。テルツェの宿屋で「新月の夜まで」を選び、星鋼の遺構の最深部へ。'] },
   ];
   const next = () => {
