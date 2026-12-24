@@ -218,12 +218,13 @@ G.Magic = (() => {
         }
         ctx.globalAlpha = 1;
         // 弾本体(コア+グロー)
-        const g = ctx.createRadialGradient(px, py, 0, px, py, this.r * 2.2);
-        g.addColorStop(0, 'rgba(255,255,255,.95)');
-        g.addColorStop(0.45, this.color);
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = g;
-        ctx.beginPath(); ctx.arc(px, py, this.r * 2.2, 0, 7); ctx.fill();
+        ctx.translate(px, py); ctx.scale(this.r / 10, this.r / 10);
+        ctx.fillStyle = G.Sprite.memoGrad('shot' + this.color, () => {
+          const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 22);
+          g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(0.45, this.color); g.addColorStop(1, 'rgba(0,0,0,0)');
+          return g;
+        });
+        ctx.beginPath(); ctx.arc(0, 0, 22, 0, 7); ctx.fill();
         ctx.restore();
       },
     });

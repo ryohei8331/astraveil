@@ -162,12 +162,17 @@ G.world = (() => {
         const bob = Math.sin(this.t * 5) * 3;
         const px = this.x - cam.x, py = this.y - cam.y + bob;
         if (this.item === 'stella') {
-          ctx.fillStyle = '#ffd75e'; ctx.strokeStyle = '#b8860b';
-          ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = 'rgba(8,6,16,.28)'; ctx.beginPath(); ctx.ellipse(px, this.y - cam.y + 7, 5.5, 2.2, 0, 0, 7); ctx.fill();
+          const w = 5.6 * Math.abs(Math.cos(this.t * 3)) + 0.9; // 回るコイン
+          ctx.fillStyle = '#ffd23e'; ctx.strokeStyle = '#7a5208'; ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.ellipse(px, py, w, 6, 0, 0, 7); ctx.fill(); ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,248,200,.9)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(px, py, w * 0.6, 3.8, 0, 2.6, 4.6); ctx.stroke();
         } else {
           const it = G.DATA.items[this.item] || {};
-          ctx.font = '14px sans-serif'; ctx.textAlign = 'center';
-          ctx.fillText(it.icon || '📦', px, py + 5); ctx.textAlign = 'left';
+          ctx.fillStyle = 'rgba(8,6,16,.28)'; ctx.beginPath(); ctx.ellipse(px, this.y - cam.y + 8, 7, 2.6, 0, 0, 7); ctx.fill();
+          ctx.fillStyle = 'rgba(255,240,180,.30)'; ctx.beginPath(); ctx.arc(px, py, 11 + Math.sin(this.t * 4), 0, 7); ctx.fill();
+          ctx.font = '15px sans-serif'; ctx.textAlign = 'center';
+          ctx.fillStyle = '#fff'; ctx.fillText(it.icon || '📦', px, py + 5); ctx.textAlign = 'left';
         }
       },
     });
@@ -417,7 +422,9 @@ G.world = (() => {
     const drawables = W.entities.filter(e => !e.dead && e.draw);
     if (G.player && !G.player.dead) drawables.push(G.player);
     drawables.sort((a, b) => (a.y + (a.zOrder || 0)) - (b.y + (b.zOrder || 0)));
+    if (G.Labels) { G.Labels.begin(vw, vh); G.Labels.at(0, 0, 1, null); }
     for (const e of drawables) e.draw(ctx, cam);
+    if (G.Labels) G.Labels.flush(ctx, vw, vh); // 名札は人物の後
   };
 
   return {

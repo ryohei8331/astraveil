@@ -2,12 +2,8 @@
 // NPC・プロップ(看板/宝箱/発掘/掲示板)・偽プレイヤー・救援フレンド
 G.NPC = (() => {
 
-  const nameplate = (ctx, px, py, text, color = '#fff') => {
-    ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
-    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.6)';
-    ctx.strokeText(text, px, py); ctx.fillStyle = color; ctx.fillText(text, px, py);
-    ctx.textAlign = 'left';
-  };
+  // 名札は人物の後にまとめて描く(G.Labels)。priは重なった時に残す優先度
+  const nameplate = (ctx, px, py, text, color = '#fff', opt = {}) => G.Labels.add(ctx, px, py, { text, color, pri: 50, ...opt });
 
   const drawHuman = (ctx, px, py, opt = {}) => {
     G.Sprite.humanoid(ctx, {
@@ -64,19 +60,28 @@ G.NPC = (() => {
         if (def.visibleCond && !G.quests.conds[def.visibleCond]()) return;
         const px = this.x - cam.x, py = this.y - cam.y;
         drawHuman(ctx, px, py, { ...(def.look || {}), t: this.t, hairStyle: hairOf(this.id) });
-        if (def.emblem) {
-          ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
-          ctx.fillText(def.emblem, px, py - 26); ctx.textAlign = 'left';
-        }
         const hearts = G.Social ? '♥'.repeat(G.Social.tier(this.id)) : '';
-        nameplate(ctx, px, py - 30, def.name + (hearts ? ' ' + hearts : ''), def.nameColor || '#c8e6b0');
         // クエストマーカー(通常クエストのみ。EXは絶対に出さない/仕様)
-        if (def.questMark && def.questMark()) {
-          ctx.fillStyle = '#ffd75e'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center';
-          ctx.fillText('!', px, py - 40 + Math.sin(this.t * 4) * 2); ctx.textAlign = 'left';
-        }
+        const quest = !!(def.questMark && def.questMark());
+        nameplate(ctx, px, py - 35, (def.emblem ? def.emblem + ' ' : '') + def.name + (hearts ? ' ' + hearts : ''), def.nameColor || '#dff2c4', quest ? { size: 13, pri: 90, must: true } : { pri: 80 });
+        if (quest) G.Labels.add(ctx, px, py - 45, { quest: true, pri: 100 });
       },
     };
+  };
+
+  // 置物の部品: 影・縁取りのある木・きらめき
+  const propShadow = (ctx, x, y, rx, ry) => { ctx.fillStyle = 'rgba(10,8,16,.32)'; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 7); ctx.fill(); };
+  const wood = (ctx, x, y, w, h, col) => {
+    ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(x, y, w, h, 1.6); ctx.fill();
+    ctx.fillStyle = 'rgba(255,240,210,.25)'; ctx.fillRect(x + 0.8, y + 0.8, w - 1.6, Math.min(2, h * 0.18));
+    ctx.fillStyle = 'rgba(30,14,6,.24)'; ctx.fillRect(x + 0.8, y + h - Math.min(3, h * 0.25), w - 1.6, Math.min(2.4, h * 0.2));
+    ctx.lineWidth = 1.4; ctx.strokeStyle = 'rgba(24,14,10,.72)'; ctx.beginPath(); ctx.roundRect(x, y, w, h, 1.6); ctx.stroke();
+  };
+  const sparkle = (ctx, x, y, t) => {
+    const k = Math.max(0, Math.sin(t * 2.6)), r = 5 * k; if (r < 0.4) return;
+    ctx.fillStyle = 'rgba(255,246,196,.95)'; ctx.beginPath();
+    for (let i = 0; i < 8; i++) { const a = i * 0.785, q = i % 2 ? r * 0.25 : r; ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * q, y + Math.sin(a) * q); }
+    ctx.closePath(); ctx.fill();
   };
 
   // ---- プロップ ----
@@ -88,10 +93,11 @@ G.NPC = (() => {
     if (p.type === 'sign') return { ...base, interact() { G.audio.sfx('ui'); G.dialog.open('立て看板', Array.isArray(p.text) ? p.text : [p.text]); },
       draw(ctx, cam) {
         const px = this.x - cam.x, py = this.y - cam.y;
-        ctx.fillStyle = '#6b5138'; ctx.fillRect(px - 2.5, py - 10, 5, 14);
-        ctx.fillStyle = '#8a6a45'; ctx.fillRect(px - 11, py - 20, 22, 12);
-        ctx.strokeStyle = 'rgba(0,0,0,.3)'; ctx.strokeRect(px - 11, py - 20, 22, 12);
-        ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(px - 8, py - 17, 16, 1.5); ctx.fillRect(px - 8, py - 14, 12, 1.5);
+        propShadow(ctx, px, py + 5, 10, 3.6);
+        wood(ctx, px - 2.4, py - 12, 4.8, 17, '#6b4c30');
+        wood(ctx, px - 14, py - 27, 28, 16, '#a87c4c');
+        ctx.fillStyle = 'rgba(60,34,14,.62)'; ctx.fillRect(px - 10, py - 23, 20, 1.8); ctx.fillRect(px - 10, py - 19.4, 15, 1.8); ctx.fillRect(px - 10, py - 15.8, 18, 1.8);
+        ctx.fillStyle = '#e8d8a8'; for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(px + s * 11.6, py - 24.4, 0.9, 0, 7); ctx.fill(); }
       } };
     if (p.type === 'chest') return { ...base,
       opened: () => !!G.quests.flags[p.flagId],
@@ -105,10 +111,22 @@ G.NPC = (() => {
       draw(ctx, cam) {
         const px = this.x - cam.x, py = this.y - cam.y;
         const open = this.opened();
-        ctx.fillStyle = '#8a6a45'; ctx.fillRect(px - 10, py - (open ? 6 : 10), 20, open ? 12 : 16);
-        ctx.fillStyle = '#6b5138'; ctx.fillRect(px - 10, py - (open ? 6 : 10), 20, 5);
-        ctx.fillStyle = open ? '#4a4a4a' : '#ffd75e'; ctx.fillRect(px - 2, py - (open ? 4 : 6), 4, 5);
-        if (!open) { ctx.fillStyle = `rgba(255,215,94,${0.4 + 0.3 * Math.sin(this.t * 3)})`; ctx.fillRect(px - 1, py - 16, 2, 4); }
+        propShadow(ctx, px, py + 6, 16, 5);
+        const ol = 'rgba(24,14,10,.75)', gold = open ? '#9a8a5c' : '#f0c040';
+        if (open) { // 開いた蓋を奥に立てる
+          ctx.fillStyle = '#5c3a20'; ctx.beginPath(); ctx.roundRect(px - 13, py - 20, 26, 12, [6, 6, 1, 1]); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = ol; ctx.stroke();
+          ctx.fillStyle = '#1c120c'; ctx.fillRect(px - 11, py - 10, 22, 5);
+        }
+        wood(ctx, px - 13, py - 7, 26, 13, '#a0683a');
+        if (!open) { // 丸い蓋
+          ctx.fillStyle = G.Sprite.memoGrad('chestlid', () => { const g = ctx.createLinearGradient(0, -18, 0, -6); g.addColorStop(0, '#d0905a'); g.addColorStop(1, '#8a5630'); return g; });
+          ctx.save(); ctx.translate(px, py); ctx.beginPath(); ctx.roundRect(-14, -18, 28, 12, [8, 8, 2, 2]); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = ol; ctx.stroke(); ctx.restore();
+        }
+        ctx.fillStyle = gold; const ty = open ? -7 : -18, bh = open ? 13 : 24;
+        for (const s of [-1, 1]) ctx.fillRect(px + s * 9 - 1.5, py + ty + 1, 3, bh - 1.6);
+        ctx.beginPath(); ctx.roundRect(px - 3.4, py - 9, 6.8, 8, 1.6); ctx.fill(); ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = '#3a2410'; ctx.beginPath(); ctx.arc(px, py - 5.6, 1.3, 0, 7); ctx.fill();
+        if (!open) sparkle(ctx, px + 9, py - 20, this.t);
       } };
     if (p.type === 'dig') return { ...base,
       cond: p.cond,
@@ -142,23 +160,23 @@ G.NPC = (() => {
         const has = G.Items.count('shovel') > 0;
         const cue = G.input.touchMode ? '🔍調べる' : 'E';
         const msg = has ? `${cue} で掘る ⛏` : `⛏ スコップが要る…`;
-        ctx.font = 'bold 10px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.7)';
-        ctx.strokeText(msg, px, py - 12);
-        ctx.fillStyle = has ? '#ffd75e' : '#a08b6a';
-        ctx.fillText(msg, px, py - 12);
-        ctx.textAlign = 'left';
+        G.Labels.add(ctx, px, py - 14, { text: msg, color: has ? '#ffd75e' : '#d8c8a8', pri: 70 });
       } };
     if (p.type === 'board') return { ...base, r: 14,
       interact() { G.audio.sfx('open'); G.menus.openBoard(); },
       draw(ctx, cam) {
         const px = this.x - cam.x, py = this.y - cam.y;
-        ctx.fillStyle = '#5a4632'; ctx.fillRect(px - 14, py - 26, 3, 30); ctx.fillRect(px + 11, py - 26, 3, 30);
-        ctx.fillStyle = '#8a6a45'; ctx.fillRect(px - 16, py - 28, 32, 20);
-        ctx.fillStyle = '#efe6d2'; ctx.fillRect(px - 12, py - 25, 10, 7); ctx.fillRect(px + 1, py - 24, 9, 6);
-        ctx.fillStyle = '#d8c390'; ctx.fillRect(px - 10, py - 16, 8, 6);
-        nameplate(ctx, px, py - 34, '掲示板', '#e8d8a0');
+        propShadow(ctx, px, py + 4, 20, 5);
+        wood(ctx, px - 17, py - 30, 4, 35, '#6b4c30'); wood(ctx, px + 13, py - 30, 4, 35, '#6b4c30');
+        wood(ctx, px - 19, py - 32, 38, 24, '#b08656');
+        for (const [x, y, w, h, c, r] of [[-15, -28, 11, 9, '#f6eeda', -0.05], [-1.5, -29, 9, 7, '#efe0b8', 0.06], [9.5, -28, 6, 10, '#f6eeda', 0.02], [-13, -17.5, 9, 7, '#e8c8b0', 0.05], [0, -20, 8, 9, '#f6eeda', -0.04]]) {
+          ctx.save(); ctx.translate(px + x + w / 2, py + y + h / 2); ctx.rotate(r);
+          ctx.fillStyle = 'rgba(40,20,8,.35)'; ctx.fillRect(-w / 2 + 0.8, -h / 2 + 1, w, h); ctx.fillStyle = c; ctx.fillRect(-w / 2, -h / 2, w, h);
+          ctx.fillStyle = 'rgba(70,50,30,.5)'; for (let k = 2.4; k < h - 1; k += 2) ctx.fillRect(-w / 2 + 1.2, -h / 2 + k, w - 2.6, 0.8);
+          ctx.fillStyle = '#d04a3a'; ctx.beginPath(); ctx.arc(0, -h / 2 + 0.8, 1, 0, 7); ctx.fill(); ctx.restore();
+        }
+        ctx.fillStyle = '#8a4a34'; ctx.beginPath(); ctx.moveTo(px - 22, py - 31); ctx.lineTo(px - 18, py - 38); ctx.lineTo(px + 18, py - 38); ctx.lineTo(px + 22, py - 31); ctx.closePath(); ctx.fill(); ctx.lineWidth = 1.4; ctx.strokeStyle = 'rgba(24,14,10,.7)'; ctx.stroke();
+        nameplate(ctx, px, py - 43, '掲示板', '#ffe9a8', { pri: 72 });
       } };
     if (p.type === 'rest') return { ...base, r: 16, restCd: 0,
       update(dt) { this.t += dt; if (this.restCd > 0) this.restCd -= dt; },
@@ -175,22 +193,25 @@ G.NPC = (() => {
       },
       draw(ctx, cam) {
         const px = this.x - cam.x, py = this.y - cam.y;
-        // 焚き火/泉風のプロップ: 石の輪+中央の光
-        ctx.fillStyle = '#5a4a3a';
-        for (let a = 0; a < 6; a++) {
-          const ax = px + Math.cos(a) * 10, ay = py + Math.sin(a) * 5;
-          ctx.beginPath(); ctx.ellipse(ax, ay, 3, 2.2, 0, 0, 7); ctx.fill();
+        // 焚き火: 石の輪+組んだ薪+揺れる炎
+        propShadow(ctx, px, py + 2, 18, 8);
+        const stoneAt = a => G.Sprite.ball(ctx, px + Math.cos(a) * 13, py + Math.sin(a) * 6.5, 4.2, 3.4, '#8a8078');
+        for (let a = 3.5; a < 6.2; a += 0.66) stoneAt(a);
+        ctx.lineCap = 'round';
+        for (const [x0, y0, x1, y1] of [[-10, 3, 6, -4], [10, 3, -6, -4], [-3, 5, 3, -5]]) {
+          ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(24,14,10,.8)'; ctx.beginPath(); ctx.moveTo(px + x0, py + y0); ctx.lineTo(px + x1, py + y1); ctx.stroke();
+          ctx.lineWidth = 3.2; ctx.strokeStyle = '#7a4c2c'; ctx.stroke();
         }
-        const glow = 0.6 + 0.4 * Math.sin(this.t * 3);
-        ctx.fillStyle = `rgba(255,180,80,${glow * 0.6})`;
-        ctx.beginPath(); ctx.arc(px, py - 2, 8 + glow * 3, 0, 7); ctx.fill();
-        ctx.fillStyle = '#ffe090';
-        ctx.beginPath(); ctx.arc(px, py - 3, 3, 0, 7); ctx.fill();
+        const flame = (k, w, h, col) => {
+          const sw = Math.sin(this.t * 9 + k) * w * 0.28, hh = h * (0.88 + 0.12 * Math.sin(this.t * 13 + k * 2));
+          ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(px - w, py - 2);
+          ctx.quadraticCurveTo(px - w * 1.15, py - hh * 0.5, px + sw, py - hh); ctx.quadraticCurveTo(px + w * 1.15, py - hh * 0.5, px + w, py - 2);
+          ctx.quadraticCurveTo(px, py + 3, px - w, py - 2); ctx.fill();
+        };
+        flame(0, 8.5, 27, '#f0641e'); flame(1.4, 6, 20, '#ffab2e'); flame(2.6, 3.2, 12, '#fff0a0');
+        for (let a = 0.35; a < 3.1; a += 0.62) stoneAt(a);
         // 案内
-        ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
-        ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillText('休憩(全回復)', px, py - 20);
-        ctx.fillStyle = '#7ee0a3'; ctx.fillText('休憩(全回復)', px, py - 21);
-        ctx.textAlign = 'left';
+        G.Labels.add(ctx, px, py - 32, { text: '休憩(全回復)', color: '#9cf0bc', pri: 72 });
       } };
     if (p.type === 'portal') return { ...base, r: 18,
       interact() {
@@ -205,30 +226,25 @@ G.NPC = (() => {
         ctx.save();
         if (on) {
           // 発光の柱
-          ctx.globalCompositeOperation = 'lighter';
-          const glow = 0.55 + 0.25 * Math.sin(this.t * 3);
-          const g = ctx.createRadialGradient(px, py - 20, 2, px, py - 20, 44);
-          g.addColorStop(0, `rgba(148,236,216,${glow})`); g.addColorStop(1, 'rgba(148,236,216,0)');
-          ctx.fillStyle = g;
-          ctx.beginPath(); ctx.arc(px, py - 20, 44, 0, 7); ctx.fill();
-          ctx.globalCompositeOperation = 'source-over';
+          ctx.save(); ctx.translate(px, py - 20); ctx.globalAlpha = 0.55 + 0.25 * Math.sin(this.t * 3);
+          ctx.fillStyle = G.Sprite.memoGrad('portal', () => { const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 44); g.addColorStop(0, 'rgba(148,236,216,1)'); g.addColorStop(0.4, 'rgba(110,220,220,.38)'); g.addColorStop(1, 'rgba(110,220,220,0)'); return g; });
+          ctx.beginPath(); ctx.arc(0, 0, 44, 0, 7); ctx.fill(); ctx.restore();
         }
         // 渦本体
         ctx.strokeStyle = on ? `rgba(148,236,216,${0.75 + 0.25 * Math.sin(this.t * 3)})` : 'rgba(120,120,140,.5)';
         ctx.lineWidth = 3.5;
-        ctx.beginPath(); ctx.ellipse(px, py - 14, 14, 22, 0, 0, 7); ctx.stroke();
-        ctx.beginPath(); ctx.ellipse(px, py - 14, 9, 15, 0, 0, 7); ctx.stroke();
-        if (on) { ctx.fillStyle = 'rgba(148,236,216,.3)'; ctx.beginPath(); ctx.ellipse(px, py - 14, 8, 13, 0, 0, 7); ctx.fill(); }
+        ctx.beginPath(); ctx.ellipse(px, py - 16, 15, 24, 0, 0, 7); ctx.fillStyle = on ? 'rgba(20,70,90,.62)' : 'rgba(30,32,48,.55)'; ctx.fill(); ctx.stroke();
+        if (on) for (let k = 0; k < 3; k++) { // 吸い込まれる渦
+          const f = (this.t * 0.5 + k / 3) % 1, a0 = this.t * 2.4 + k * 2.1;
+          ctx.strokeStyle = `rgba(214,255,246,${0.85 * f})`; ctx.lineWidth = 2.2;
+          ctx.beginPath(); ctx.ellipse(px, py - 16, 13 * (1 - f) + 1, 21 * (1 - f) + 1, 0, a0, a0 + 3.6); ctx.stroke();
+        }
+        ctx.strokeStyle = on ? 'rgba(148,236,216,.5)' : 'rgba(120,120,140,.4)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(px, py + 8, 17, 5, 0, 0, 7); ctx.stroke();
         // ラベル: どこへ・入れるか
         const zn = G.DATA.zones[p.to];
         const label = on ? (zn ? `🌀 ${zn.name} へ` : '🌀 出口') : `🔒 ${(zn && zn.name) || '???'}`;
-        ctx.font = 'bold 11px "Hiragino Kaku Gothic ProN", sans-serif'; ctx.textAlign = 'center';
-        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.75)';
-        ctx.strokeText(label, px, py - 40);
-        ctx.fillStyle = on ? '#94ecd8' : '#9aa3b2';
-        ctx.fillText(label, px, py - 40);
-        ctx.textAlign = 'left';
         ctx.restore();
+        G.Labels.add(ctx, px, py - 44, { text: label, color: on ? '#a8f4e2' : '#c2cad8', size: 12, pri: 85, must: true });
       } };
     return null;
   };
@@ -292,19 +308,11 @@ G.NPC = (() => {
           weapon: this.gearLook,
         });
         const tag = this.clan ? G.DATA.flavor.clanTags[this.clan] : '';
-        nameplate(ctx, px, py - 30, `${tag}${this.name}`, this.friendDef && !G.player.friends.some(f => f.name === this.name) ? '#7ee0a3' : '#a8c8f0');
-        if (this.friendDef && !G.player.friends.some(f => f.name === this.name)) {
-          ctx.fillStyle = '#7ee0a3'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
-          ctx.fillText('+', px + 26, py - 27); ctx.textAlign = 'left';
-        }
-        if (this.bubbleT > 0 && this.bubble) {
-          ctx.font = '10px sans-serif';
-          const w = ctx.measureText(this.bubble).width + 10;
-          ctx.fillStyle = 'rgba(20,24,34,.85)';
-          ctx.beginPath(); ctx.roundRect(px - w / 2, py - 52, w, 16, 4); ctx.fill();
-          ctx.fillStyle = '#dfe6ee'; ctx.textAlign = 'center';
-          ctx.fillText(this.bubble, px, py - 40); ctx.textAlign = 'left';
-        }
+        // 名札は近くの人だけ(画面が名前で埋まらないように)。フレンドになれる人は少し遠くからも分かる
+        const cand = !!this.friendDef && !G.player.friends.some(f => f.name === this.name);
+        const near = 1 - G.U.clamp((G.U.dist(this.x, this.y, G.player.x, G.player.y) - (cand ? 190 : 80)) / 24, 0, 1);
+        if (near > 0) nameplate(ctx, px, py - 35, (cand ? '＋ ' : '') + `${tag}${this.name}`, cand ? '#8ff0b4' : '#b8d4f6', { pri: cand ? 60 : 20, a: near });
+        if (this.bubbleT > 0 && this.bubble) G.Labels.add(ctx, px, py - (near > 0 ? 47 : 36), { bubble: this.bubble, pri: 30, a: Math.min(1, this.bubbleT * 3) });
       },
     };
   };
@@ -372,10 +380,9 @@ G.NPC = (() => {
           weapon: { '剣士': 'sword', '魔法使い': 'staff', '格闘家': 'fist', '弓使い': 'bow' }[this.style] || 'sword',
         });
         const fl = G.DATA.flavor;
-        nameplate(ctx, px, py - 30, `${friend.clan ? fl.clanTags[friend.clan] || '' : ''}${this.name}`, '#7ee0a3');
+        nameplate(ctx, px, py - 39, `${friend.clan ? fl.clanTags[friend.clan] || '' : ''}${this.name}`, '#8ff0b4', { pri: 65 });
         // 残り時間ゲージ
-        ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(px - 12, py - 25, 24, 2.5);
-        ctx.fillStyle = '#7ee0a3'; ctx.fillRect(px - 12, py - 25, 24 * (1 - this.t / this.life), 2.5);
+        G.Labels.add(ctx, px, py - 37, { bar: 1 - this.t / this.life, w: 24, h: 3, color: '#7ee0a3', pri: 66 });
       },
     };
     return e;

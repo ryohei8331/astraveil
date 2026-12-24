@@ -131,6 +131,14 @@ G.Enemy = (() => {
     return idx === slot;
   };
 
+  // 画面に映っているか。遠隔攻撃は、見えている敵だけが撃つ(画面の外から撃たれないように)
+  const onScreen = e => {
+    const w = G.game.vw, h = G.game.vh, m = 14;
+    if (G.R3D && G.R3D.active()) { const q = G.R3D.project(e.x, e.y); return !q || (q.x > m && q.x < w - m && q.y > m && q.y < h - m); }
+    const x = e.x - G.cam.x, y = e.y - G.cam.y;
+    return x > m && x < w - m && y > m && y < h - m;
+  };
+
   const AIS = {
     mob(e, dt) {
       if (!e.aggro) { idleWander(e, dt); return; }
@@ -140,9 +148,10 @@ G.Enemy = (() => {
       if (e.def.ranged) {
         const t = e.target, d = G.U.dist(e.x, e.y, t.x, t.y);
         e.shootCd = (e.shootCd || 0) - dt;
-        if (d > 240) seek(e, t.x, t.y, effSpeed(e), dt);
+        const seen = onScreen(e);
+        if (d > 240 || !seen) seek(e, t.x, t.y, effSpeed(e), dt); // 映っていなければ姿を見せに来る
         else if (d < 120) seek(e, e.x * 2 - t.x, e.y * 2 - t.y, effSpeed(e) * 0.8, dt); // 距離をとる
-        if (d < 260 && e.shootCd <= 0) {
+        if (d < 260 && seen && e.shootCd <= 0) {
           e.shootCd = e.def.ranged.cd || 2.2;
           const a = G.U.angTo(e.x, e.y, t.x, t.y);
           G.Magic.spawnProj({
@@ -216,9 +225,10 @@ G.Enemy = (() => {
       if (!t) { e.aggro = false; return; }
       e.facing = G.U.angTo(e.x, e.y, t.x, t.y);
       const d = G.U.dist(e.x, e.y, t.x, t.y);
-      if (d > 200) seek(e, t.x, t.y, effSpeed(e), dt);
+      const seen = onScreen(e);
+      if (d > 200 || !seen) seek(e, t.x, t.y, effSpeed(e), dt);
       e.atkCd = (e.atkCd || 0) - dt;
-      if (e.atkCd <= 0 && d < 260) {
+      if (e.atkCd <= 0 && d < 260 && seen) {
         e.atkCd = G.U.rnd(1.6, 2.6);
         const roll = Math.random();
         if (roll < 0.5) {
@@ -608,317 +618,363 @@ G.Enemy = (() => {
   };
 
   // ---- 描画 ----
-  const drawEnemy = (ctx, cam, e) => {
-    const px = e.x - cam.x, py = e.y - cam.y;
-    ctx.save();
-    if (e.burrowed) { // 地中: 土煙のみ
-      ctx.fillStyle = 'rgba(107,91,58,.6)';
-      ctx.beginPath(); ctx.ellipse(px, py, 14, 6, 0, 0, 7); ctx.fill();
-      ctx.restore(); return;
+  // 体は「陰影と輪郭のついた球」と、輪郭線つきの面で組む。原点=敵の位置、S=半径、足元はおよそ y=+S*0.7
+  const INK = 'rgba(20,14,26,.74)';
+  const SP = G.Sprite;
+  const poly = (ctx, pts, fill, lw = 1.5) => {
+    ctx.beginPath(); pts.forEach(([a, b], i) => i ? ctx.lineTo(a, b) : ctx.moveTo(a, b)); ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill(); if (lw) { ctx.lineJoin = 'round'; ctx.lineWidth = lw; ctx.strokeStyle = INK; ctx.stroke(); }
+  };
+  // 縦のぼかし塗り(色と高さごとに一度だけ作る)
+  const vgrad = (ctx, hex, y0, y1, hi = 0.28, lo = -0.32) => SP.memoGrad(`v${hex}${y0 | 0}_${y1 | 0}`, () => {
+    const g = ctx.createLinearGradient(0, y0 | 0, 0, y1 | 0); g.addColorStop(0, SP.shade(hex, hi)); g.addColorStop(0.55, SP.shade(hex, 0)); g.addColorStop(1, SP.shade(hex, lo)); return g;
+  });
+  const limb = (ctx, pts, w, hex, f = 0) => { // 縁取りのある手足
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); pts.forEach(([a, b], i) => i ? ctx.lineTo(a, b) : ctx.moveTo(a, b));
+    ctx.lineWidth = w + 2.4; ctx.strokeStyle = INK; ctx.stroke(); ctx.lineWidth = w; ctx.strokeStyle = SP.shade(hex, f); ctx.stroke();
+  };
+  const eyeGlow = (ctx, x, y, r, hex) => { // 光る眼: 淡い光+芯
+    ctx.globalAlpha *= 0.38; ctx.fillStyle = hex; ctx.beginPath(); ctx.arc(x, y, r * 2.1, 0, 7); ctx.fill(); ctx.globalAlpha /= 0.38;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.arc(x - r * 0.25, y - r * 0.3, r * 0.42, 0, 7); ctx.fill();
+  };
+  const cuteEyes = (ctx, x, y, gap, r, hex, fx, fy, angry) => { // 白目+瞳。怒ると眉が寄る
+    for (const s of [-1, 1]) {
+      const ex = x + fx * r * 0.9 + s * gap, ey = y + fy * r * 0.5;
+      ctx.fillStyle = '#fffdf4'; ctx.beginPath(); ctx.ellipse(ex, ey, r, r * 1.18, 0, 0, 7); ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = INK; ctx.stroke();
+      ctx.fillStyle = hex; ctx.beginPath(); ctx.arc(ex + fx * r * 0.32, ey + fy * r * 0.3, r * 0.62, 0, 7); ctx.fill();
+      ctx.fillStyle = '#1a1420'; ctx.beginPath(); ctx.arc(ex + fx * r * 0.36, ey + fy * r * 0.34, r * 0.34, 0, 7); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ex + fx * r * 0.2 - r * 0.25, ey - r * 0.35, r * 0.24, 0, 7); ctx.fill();
+      if (angry) { ctx.lineWidth = 1.8; ctx.strokeStyle = 'rgba(24,16,28,.9)'; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(ex + s * r * 1.2, ey - r * 1.7); ctx.lineTo(ex - s * r * 0.9, ey - r * 0.95); ctx.stroke(); }
     }
-    // 影
-    ctx.fillStyle = 'rgba(0,0,0,.28)';
-    ctx.beginPath(); ctx.ellipse(px, py + e.r * 0.7, e.r * 0.9, e.r * 0.35, 0, 0, 7); ctx.fill();
+  };
+  const aura = (ctx, S, rgb, t) => { // 七凶星: 足元から立ちのぼる気
+    for (let i = 0; i < 6; i++) {
+      const f = (t * 0.7 + i / 6) % 1, a = i * 2.4;
+      ctx.fillStyle = `rgba(${rgb},${0.34 * (1 - f)})`;
+      const x = Math.cos(a) * S * 1.25, y = S * 0.5 + Math.sin(a) * S * 0.35 - f * S * 2.6, w = S * 0.26 * (1 - f * 0.6);
+      ctx.beginPath(); ctx.moveTo(x - w, y); ctx.quadraticCurveTo(x, y - w * 4.5, x + Math.sin(t * 4 + i) * 3, y - w * 5); ctx.quadraticCurveTo(x + w * 0.6, y - w * 2, x + w, y); ctx.closePath(); ctx.fill();
+    }
+  };
 
-    const col = e.def.color || '#8a5a44';
+  // C(hex): 攻撃の溜め中は白く光らせる / fx,fy: 向き / m: 左右の向き
+  const PAINT = {
+    wolf(ctx, e, S, C, t, fx, fy, m) {
+      const col = C(e.def.color || '#8a6a4a'), run = e.aggro && (e.state === 'chase' || e.state === 'lunge');
+      const g = run ? Math.sin(t * 18 + e.x * 0.1) : Math.sin(t * 2 + e.x * 0.1) * 0.15, by = -S * 0.75 + Math.abs(g) * -1.6;
+      if (e.def.unique) aura(ctx, S, '150,90,230', t);
+      ctx.scale(m, 1);
+      const leg = (x, p, dk) => limb(ctx, [[x, by + S * 0.3], [x + p * S * 0.34 + S * 0.05, by + S * 0.95], [x + p * S * 0.55, S * 0.62]], S * 0.26, col, dk ? -0.38 : -0.08);
+      leg(-S * 0.72, -g, 1); leg(S * 0.58, g, 1);
+      // 尾
+      const sw = Math.sin(t * (run ? 12 : 3)) * S * 0.18;
+      ctx.beginPath(); ctx.moveTo(-S * 1.0, by - S * 0.2); ctx.quadraticCurveTo(-S * 1.7, by - S * 0.9 + sw, -S * 2.25, by - S * 0.55 + sw); ctx.quadraticCurveTo(-S * 1.7, by + S * 0.05 + sw, -S * 0.95, by + S * 0.25); ctx.closePath();
+      ctx.fillStyle = vgrad(ctx, col, by - S, by + S * 0.4); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = INK; ctx.stroke();
+      SP.ball(ctx, -S * 0.55, by, S * 0.78, S * 0.68, col); SP.ball(ctx, S * 0.32, by - S * 0.08, S * 0.86, S * 0.76, col);
+      leg(-S * 0.42, g, 0); leg(S * 0.85, -g, 0);
+      // 首の毛並み
+      poly(ctx, [[S * 0.1, by - S * 0.72], [S * 0.62, by - S * 1.22], [S * 1.25, by - S * 0.95], [S * 1.18, by + S * 0.12], [S * 0.86, by + S * 0.02], [S * 0.74, by + S * 0.42], [S * 0.5, by + S * 0.1], [S * 0.28, by + S * 0.3], [S * 0.2, by - S * 0.1]], vgrad(ctx, col, by - S * 1.2, by + S * 0.4, 0.34, -0.2));
+      const hx = S * 1.2, hy = by - S * 0.78;
+      poly(ctx, [[hx - S * 0.42, hy - S * 0.36], [hx - S * 0.36, hy - S * 1.06], [hx + S * 0.04, hy - S * 0.42]], SP.shade(col, -0.2));
+      SP.ball(ctx, hx, hy, S * 0.56, S * 0.52, col);
+      poly(ctx, [[hx + S * 0.28, hy - S * 0.2], [hx + S * 0.98, hy + S * 0.08], [hx + S * 0.92, hy + S * 0.3], [hx + S * 0.2, hy + S * 0.42]], vgrad(ctx, col, hy - S * 0.3, hy + S * 0.5, 0.42, -0.05));
+      ctx.fillStyle = '#1a1218'; ctx.beginPath(); ctx.arc(hx + S * 0.95, hy + S * 0.1, S * 0.12, 0, 7); ctx.fill();
+      if (e.aggro) poly(ctx, [[hx + S * 0.5, hy + S * 0.32], [hx + S * 0.6, hy + S * 0.56], [hx + S * 0.7, hy + S * 0.3]], '#fffaf0', 0.8); // 牙
+      poly(ctx, [[hx - S * 0.12, hy - S * 0.38], [hx + S * 0.06, hy - S * 1.1], [hx + S * 0.34, hy - S * 0.3]], vgrad(ctx, col, hy - S, hy));
+      eyeGlow(ctx, hx + S * 0.24, hy - S * 0.08, S * 0.13 + 0.4, e.def.eyeColor || '#ffd75e');
+    },
+    snake(ctx, e, S, C, t, fx, fy, m) {
+      const col = C(e.def.color || '#6a8a3a'), dark = C(e.def.ai === 'boss_snake' ? '#56742e' : e.def.color || '#56742e');
+      if (e.def.ai === 'tentacle') { // 海面から突き出す触手
+        for (let i = 7; i >= 0; i--) { const k = 7 - i, q = k / 7, x = Math.sin(t * 2 + q * 3 + e.x) * q * S * 0.9, y = S * 0.4 - q * S * 3.1, r = S * (0.78 - q * 0.5);
+          SP.ball(ctx, x, y, r, r * 0.94, col); if (k > 0 && k < 7) for (const s of [-1, 1]) { ctx.fillStyle = 'rgba(190,220,255,.75)'; ctx.beginPath(); ctx.ellipse(x + s * r * 0.35, y + r * 0.25, r * 0.17, r * 0.22, 0, 0, 7); ctx.fill(); ctx.fillStyle = 'rgba(20,30,60,.6)'; ctx.beginPath(); ctx.arc(x + s * r * 0.35, y + r * 0.27, r * 0.08, 0, 7); ctx.fill(); } }
+        return;
+      }
+      const boss = !!e.def.boss, tr = e.trail || [], n = tr.length;
+      for (let i = n - 1; i >= 0; i -= 2) { // 尾から頭へ
+        const sg = tr[i], x = sg.x - e.x, y = sg.y - e.y - S * 0.3, q = 1 - i / Math.max(1, n), r = S * (0.30 + 0.62 * Math.sqrt(q));
+        ctx.fillStyle = 'rgba(0,0,0,.20)'; ctx.beginPath(); ctx.ellipse(x, y + r * 0.85, r * 0.95, r * 0.4, 0, 0, 7); ctx.fill();
+        SP.ball(ctx, x, y, r, r * 0.9, i % 4 < 2 ? col : dark);
+        poly(ctx, [[x - r * 0.42, y - r * 0.42], [x, y - r * 0.82], [x + r * 0.42, y - r * 0.42], [x, y - r * 0.05]], boss ? '#d8b84a' : 'rgba(240,230,160,.55)', 0.8);
+        if (boss && i % 4 < 2 && q > 0.25) poly(ctx, [[x - r * 0.18, y - r * 0.78], [x + r * 0.05, y - r * 1.32], [x + r * 0.24, y - r * 0.76]], '#e8dcb0', 1);
+      }
+      const hy = -S * 0.55, o = S * 0.5;
+      SP.ball(ctx, 0, hy, S * 1.08, S * 0.98, col);
+      if (boss) for (const s of [-1, 1]) poly(ctx, [[s * S * 0.42, hy - S * 0.62], [s * S * 1.05, hy - S * 1.55], [s * S * 0.86, hy - S * 0.45]], vgrad(ctx, '#efe2b8', hy - S * 1.5, hy - S * 0.4), 1.4); // 角
+      const nx = fx * o, ny = hy + S * 0.22 + fy * o * 0.6;
+      if (Math.sin(t * 5) > 0.2) { // 舌
+        const lx = nx + fx * S * 1.2, ly = ny + S * 0.2 + fy * S * 0.7; ctx.strokeStyle = '#ff5a6a'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(nx + fx * S * 0.5, ny + S * 0.15); ctx.lineTo(lx, ly); ctx.lineTo(lx + 4, ly + 4); ctx.moveTo(lx, ly); ctx.lineTo(lx - 4 * m, ly + 5); ctx.stroke();
+      }
+      if (fy > -0.5) {
+        SP.ball(ctx, nx, ny, S * 0.72, S * 0.52, C(boss ? '#8aa850' : e.def.color || '#6a8a3a')); // 鼻先
+        ctx.fillStyle = INK; for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(nx + s * S * 0.2, ny - S * 0.12, S * 0.07, 0, 7); ctx.fill(); }
+        ctx.lineWidth = 1.5; ctx.strokeStyle = INK; ctx.beginPath(); ctx.moveTo(nx - S * 0.5, ny + S * 0.12); ctx.quadraticCurveTo(nx, ny + S * 0.42, nx + S * 0.5, ny + S * 0.12); ctx.stroke();
+        for (const s of [-1, 1]) poly(ctx, [[nx + s * S * 0.34 - S * 0.09, ny + S * 0.2], [nx + s * S * 0.34, ny + S * 0.55], [nx + s * S * 0.34 + S * 0.09, ny + S * 0.2]], '#fffaf0', 0.9);
+        for (const s of [-1, 1]) { const x = fx * S * 0.3 + s * S * 0.44, y = hy - S * 0.22; // 縦長の瞳
+          ctx.fillStyle = '#ffd23e'; ctx.beginPath(); ctx.ellipse(x, y, S * 0.21, S * 0.25, s * 0.25, 0, 7); ctx.fill(); ctx.lineWidth = 1.3; ctx.strokeStyle = INK; ctx.stroke();
+          ctx.fillStyle = '#2a0c0c'; ctx.beginPath(); ctx.ellipse(x + fx * S * 0.05, y, S * 0.055, S * 0.19, 0, 0, 7); ctx.fill();
+          ctx.lineWidth = S * 0.12; ctx.strokeStyle = SP.shade(col, -0.5); ctx.beginPath(); ctx.moveTo(x + s * S * 0.26, y - S * 0.34); ctx.lineTo(x - s * S * 0.2, y - S * 0.2); ctx.stroke(); }
+      }
+    },
+    scorpion(ctx, e, S, C, t, fx, fy, m) {
+      const col = C(e.def.color || '#5a7a9a'), w = e.aggro ? Math.sin(t * 16) : 0;
+      ctx.scale(m, 1);
+      for (let i = 0; i < 3; i++) for (const s of [-1, 1]) limb(ctx, [[-S * 0.5 + i * S * 0.45, 0], [-S * 0.7 + i * S * 0.5 + w * s * (i % 2 ? 1.5 : -1.5), s < 0 ? -S * 0.5 : S * 0.35], [-S * 0.8 + i * S * 0.55, s < 0 ? -S * 0.1 : S * 0.78]], S * 0.13, col);
+      for (let i = 0; i < 6; i++) { const q = i / 5, a = q * 2.3; SP.ball(ctx, -S * 0.9 - Math.sin(a) * S * 0.75, -S * 0.3 - (1 - Math.cos(a)) * S * 1.15, S * (0.36 - q * 0.14), S * (0.34 - q * 0.13), col); } // 尾
+      const tx = -S * 0.9 - Math.sin(2.3) * S * 0.75, ty = -S * 0.3 - (1 - Math.cos(2.3)) * S * 1.15;
+      poly(ctx, [[tx - S * 0.2, ty - S * 0.1], [tx + S * 0.72, ty + S * 0.1 + Math.sin(t * 5) * 2], [tx + S * 0.02, ty - S * 0.42]], '#a8ecff', 1.2);
+      SP.ball(ctx, -S * 0.45, -S * 0.25, S * 0.72, S * 0.55, col); SP.ball(ctx, S * 0.3, -S * 0.25, S * 0.78, S * 0.6, col);
+      for (const [x, h, k] of [[-S * 0.62, 0.9, 0.24], [-S * 0.12, 1.35, 0.3], [S * 0.36, 0.95, 0.24]]) { poly(ctx, [[x - S * k, -S * 0.48], [x - S * 0.06, -S * (0.5 + h)], [x + S * k, -S * 0.46]], vgrad(ctx, '#8ce0ff', -S * 1.9, -S * 0.4, 0.55, -0.25), 1.2); ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.beginPath(); ctx.moveTo(x - S * k * 0.6, -S * 0.52); ctx.lineTo(x - S * 0.06, -S * (0.45 + h)); ctx.lineTo(x - S * 0.02, -S * 0.52); ctx.fill(); }
+      for (const s of [-1, 1]) { const y = s < 0 ? -S * 0.55 : S * 0.25, cx = S * 1.45 + Math.sin(t * 3 + s) * 1.4; limb(ctx, [[S * 0.7, -S * 0.15], [S * 1.1, y]], S * 0.18, col); SP.ball(ctx, cx, y, S * 0.36, S * 0.28, col);
+        poly(ctx, [[cx + S * 0.12, y - S * 0.2], [cx + S * 0.66, y - S * 0.26], [cx + S * 0.3, y]], SP.shade(col, 0.2), 1.1); poly(ctx, [[cx + S * 0.12, y + S * 0.2], [cx + S * 0.62, y + S * 0.18], [cx + S * 0.3, y + S * 0.02]], SP.shade(col, 0.05), 1.1); }
+      for (const y of [-0.42, -0.14]) eyeGlow(ctx, S * 0.86, y * S, S * 0.09 + 0.4, '#ff6a5a');
+    },
+    tree(ctx, e, S, C, t) {
+      const bark = C('#6b4c32'), leaf = C(e.def.color || '#4a6a3a'), sw = Math.sin(t * 1.6) * S * 0.08;
+      for (const s of [-1, 1]) { limb(ctx, [[s * S * 0.2, S * 0.3], [s * S * 0.62, S * 0.5], [s * S * 0.95, S * 0.72]], S * 0.24, bark); limb(ctx, [[s * S * 0.35, -S * 0.75], [s * S * 0.95, -S * 1.0 + sw * s], [s * S * 1.2, -S * 0.55 + sw * s]], S * 0.2, bark);
+        for (const a of [-0.5, 0.1, 0.7]) limb(ctx, [[s * S * 1.2, -S * 0.55 + sw * s], [s * S * (1.2 + Math.cos(a) * 0.32), -S * 0.55 + sw * s + Math.sin(a) * S * 0.42]], S * 0.09, bark); }
+      poly(ctx, [[-S * 0.48, S * 0.62], [-S * 0.4, -S * 0.4], [-S * 0.52, -S * 1.5], [S * 0.52, -S * 1.5], [S * 0.38, -S * 0.4], [S * 0.5, S * 0.62]], vgrad(ctx, bark, -S * 1.5, S * 0.6, 0.12, -0.38), 1.6);
+      ctx.strokeStyle = 'rgba(30,16,8,.4)'; ctx.lineWidth = 1.2; for (const x of [-0.26, 0.24]) { ctx.beginPath(); ctx.moveTo(x * S, -S * 0.1); ctx.quadraticCurveTo(x * S * 0.7, S * 0.2, x * S * 1.2, S * 0.55); ctx.stroke(); }
+      for (const [x, y, r] of [[-0.78, -1.75, 0.62], [0.78, -1.75, 0.62], [-0.36, -2.25, 0.66], [0.42, -2.2, 0.62], [0, -1.72, 0.74]]) SP.ball(ctx, x * S + sw, y * S, r * S, r * S * 0.86, leaf);
+      // 怨嗟の貌
+      ctx.fillStyle = '#1c0e08'; for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(s * S * 0.21, -S * 0.72, S * 0.17, S * 0.2, s * 0.35, 0, 7); ctx.fill(); }
+      for (const s of [-1, 1]) eyeGlow(ctx, s * S * 0.2, -S * 0.7, S * 0.08 + 0.5, '#ffc23e');
+      ctx.fillStyle = '#1c0e08'; ctx.beginPath(); ctx.moveTo(-S * 0.3, -S * 0.32); ctx.lineTo(-S * 0.12, -S * 0.42); ctx.lineTo(0, -S * 0.3); ctx.lineTo(S * 0.14, -S * 0.42); ctx.lineTo(S * 0.3, -S * 0.3); ctx.quadraticCurveTo(0, S * 0.14, -S * 0.3, -S * 0.32); ctx.fill();
+    },
+    ghost(ctx, e, S, C, t, fx, fy, m) { // 亡霊の鎧武者
+      const arm = C('#39495e'), trim = C('#c8a04a'), wisp = '#5fd8c8', bob = Math.sin(t * 2.4) * 2, ey = e.def.eyeColor || '#94ecd8';
+      aura(ctx, S * 0.95, '90,220,200', t);
+      ctx.translate(0, bob);
+      for (let i = 0; i < 5; i++) { const x = (i - 2) * S * 0.3, l = S * (0.75 + 0.2 * Math.sin(t * 5 + i * 1.7)); ctx.fillStyle = `rgba(110,226,208,${0.55 - Math.abs(i - 2) * 0.1})`; ctx.beginPath(); ctx.moveTo(x - S * 0.24, -S * 0.25); ctx.quadraticCurveTo(x - S * 0.1, l * 0.5, x + Math.sin(t * 4 + i) * 3, l); ctx.quadraticCurveTo(x + S * 0.16, l * 0.4, x + S * 0.24, -S * 0.25); ctx.fill(); }
+      const sx = m, ka = Math.atan2(fy, Math.abs(fx)), sway = Math.sin(t * 2) * 0.06;
+      for (let k = -2; k <= 2; k++) poly(ctx, [[k * S * 0.3 - S * 0.17, -S * 0.62], [k * S * 0.3 + S * 0.17, -S * 0.62], [k * S * 0.36 + S * 0.2, S * 0.02], [k * S * 0.36 - S * 0.2, S * 0.02]], vgrad(ctx, arm, -S * 0.7, S * 0.1), 1.2); // 草摺
+      poly(ctx, [[-S * 0.62, -S * 1.42], [S * 0.62, -S * 1.42], [S * 0.72, -S * 0.52], [-S * 0.72, -S * 0.52]], vgrad(ctx, arm, -S * 1.45, -S * 0.5, 0.34, -0.3), 1.6);
+      ctx.fillStyle = trim; for (const y of [-1.12, -0.84, -0.58]) ctx.fillRect(-S * 0.62, y * S, S * 1.24, 1.8);
+      for (const s of [-1, 1]) { poly(ctx, [[s * S * 0.55, -S * 1.5], [s * S * 1.2, -S * 1.28], [s * S * 1.26, -S * 0.66], [s * S * 0.62, -S * 0.78]], vgrad(ctx, arm, -S * 1.5, -S * 0.6, 0.4, -0.25), 1.5); ctx.strokeStyle = trim; ctx.lineWidth = 1.5; for (const k of [0.35, 0.7]) { ctx.beginPath(); ctx.moveTo(s * S * 0.58, -S * (1.5 - k * 0.72)); ctx.lineTo(s * S * 1.23, -S * (1.28 - k * 0.6)); ctx.stroke(); } }
+      // 刀
+      ctx.save(); ctx.scale(sx, 1); ctx.translate(S * 0.95, -S * 0.62); ctx.rotate(ka - 0.35 + sway);
+      poly(ctx, [[0, -2.2], [S * 1.7, -3.4], [S * 2.05, -5.4], [S * 1.75, 0.2], [0, 1.6]], vgrad(ctx, '#dfeef4', -5, 2, 0.5, -0.2), 1.2); ctx.fillStyle = 'rgba(120,236,216,.55)'; ctx.fillRect(2, -0.4, S * 1.6, 1.1);
+      ctx.fillStyle = trim; ctx.fillRect(-1.5, -4.5, 3, 8); limb(ctx, [[-2, 0], [-S * 0.55, 1]], 2.6, '#5a2430'); ctx.restore();
+      SP.ball(ctx, sx * S * 0.9, -S * 0.6, S * 0.22, S * 0.2, arm);
+      // 兜と面頬
+      const hy = -S * 1.72; poly(ctx, [[-S * 0.42, hy - S * 0.02], [S * 0.42, hy - S * 0.02], [S * 0.36, hy + S * 0.42], [0, hy + S * 0.6], [-S * 0.36, hy + S * 0.42]], C('#1c2230'), 1.4);
+      ctx.strokeStyle = 'rgba(160,190,200,.6)'; ctx.lineWidth = 1.1; for (const k of [-0.18, 0, 0.18]) { ctx.beginPath(); ctx.moveTo(k * S, hy + S * 0.32); ctx.lineTo(k * S * 0.8, hy + S * 0.5); ctx.stroke(); }
+      for (const s of [-1, 1]) eyeGlow(ctx, s * S * 0.17 + fx * 1.6, hy + S * 0.15, S * 0.075 + 0.6, ey);
+      poly(ctx, [[-S * 0.92, hy + S * 0.34], [-S * 0.56, hy - S * 0.2], [S * 0.56, hy - S * 0.2], [S * 0.92, hy + S * 0.34], [S * 0.5, hy + S * 0.05], [-S * 0.5, hy + S * 0.05]], vgrad(ctx, arm, hy - S * 0.3, hy + S * 0.4), 1.4);
+      ctx.beginPath(); ctx.arc(0, hy - S * 0.02, S * 0.56, Math.PI, 0); ctx.closePath(); ctx.fillStyle = vgrad(ctx, arm, hy - S * 0.6, hy, 0.45, -0.2); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = INK; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-S * 0.72, hy - S * 0.78); ctx.quadraticCurveTo(0, hy + S * 0.36, S * 0.72, hy - S * 0.78); ctx.quadraticCurveTo(0, hy - S * 0.02, -S * 0.72, hy - S * 0.78); ctx.fillStyle = C('#f0cc58'); ctx.fill(); ctx.lineWidth = 1.2; ctx.stroke(); // 三日月の前立て
+    },
+    lich(ctx, e, S, C, t, fx, fy, m) {
+      const id = e.defId, boss = !!e.def.boss, robe = C(e.def.color || '#4a3860'), eye = e.def.eyeColor || '#b88cff', bob = Math.sin(t * 2.2 + e.x) * 1.6;
+      const conductor = id === 'cantabile', archive = id === 'archive', golem = id === 'rust_walker';
+      if (e.def.unique) aura(ctx, S, archive ? '90,220,210' : '180,110,240', t);
+      ctx.translate(0, bob);
+      if (archive) for (let i = 0; i < 6; i++) { // 周囲を巡る記録の頁
+        const a = t * 0.9 + i * 1.047, x = Math.cos(a) * S * 1.75, y = -S * 0.95 + Math.sin(a) * S * 0.55; ctx.save(); ctx.translate(x, y); ctx.rotate(Math.sin(a * 2) * 0.35); ctx.globalAlpha *= Math.sin(a) < 0 ? 0.45 : 0.95; ctx.fillStyle = '#d8fff6'; ctx.fillRect(-S * 0.17, -S * 0.22, S * 0.34, S * 0.44); ctx.fillStyle = 'rgba(30,110,110,.75)'; for (let k = 0; k < 3; k++) ctx.fillRect(-S * 0.12, -S * 0.15 + k * S * 0.12, S * 0.24, 1.2); ctx.restore(); }
+      // 裾の裂けた衣
+      const hem = []; for (let i = 0; i <= 8; i++) hem.push([S * 0.86 - i * S * 0.215, S * (0.62 + (i % 2 ? -0.16 : 0.06)) + Math.sin(t * 3 + i) * 1.2]);
+      ctx.beginPath(); ctx.moveTo(-S * 0.42, -S * 1.2); ctx.quadraticCurveTo(-S * 0.62, -S * 0.4, -S * 0.86, hem[8][1]); for (let i = 7; i >= 0; i--) ctx.lineTo(hem[i][0], hem[i][1]); ctx.quadraticCurveTo(S * 0.62, -S * 0.4, S * 0.42, -S * 1.2); ctx.closePath();
+      ctx.fillStyle = vgrad(ctx, robe, -S * 1.25, S * 0.7, 0.26, -0.45); ctx.fill(); ctx.lineWidth = 1.6; ctx.strokeStyle = INK; ctx.stroke();
+      ctx.strokeStyle = conductor || archive ? (archive ? '#7fe8d8' : '#e8c860') : 'rgba(255,255,255,.16)'; ctx.lineWidth = conductor || archive ? 1.8 : 1.2; ctx.beginPath(); ctx.moveTo(-S * 0.1, -S * 1.1); ctx.quadraticCurveTo(-S * 0.16, -S * 0.2, -S * 0.24, S * 0.52); ctx.moveTo(S * 0.1, -S * 1.1); ctx.quadraticCurveTo(S * 0.16, -S * 0.2, S * 0.24, S * 0.52); ctx.stroke();
+      // 腕と得物
+      const bone = golem ? C('#9a7a5c') : C('#e6dfd0'), beat = conductor ? Math.sin(t * 5.2) : Math.sin(t * 1.8) * 0.25, hx = m * S * 0.98, hy = -S * 0.72 - beat * S * 0.3;
+      limb(ctx, [[-m * S * 0.36, -S * 0.98], [-m * S * 0.78, -S * 0.62], [-m * S * 0.86, -S * 0.36 + beat * 2]], S * 0.26, robe); SP.ball(ctx, -m * S * 0.88, -S * 0.3 + beat * 2, S * 0.15, S * 0.15, bone);
+      const role = e.cloneRole || (e.def.ai === 'lich' ? 'sword' : conductor ? 'baton' : archive ? 'book' : 'none');
+      ctx.lineCap = 'round';
+      if (role === 'bow') { ctx.lineWidth = 3.6; ctx.strokeStyle = INK; ctx.beginPath(); ctx.arc(hx - m * 3, hy, S * 0.78, m > 0 ? -1.2 : Math.PI - 1.2, m > 0 ? 1.2 : Math.PI + 1.2); ctx.stroke(); ctx.lineWidth = 2; ctx.strokeStyle = '#d8c080'; ctx.stroke(); }
+      if (role === 'staff') { limb(ctx, [[hx, S * 0.5], [hx, -S * 1.7]], 2.4, '#8a6a45'); eyeGlow(ctx, hx, -S * 1.85, S * 0.22, '#7ee0a3'); }
+      if (role === 'sword') { ctx.save(); ctx.translate(hx, hy); ctx.scale(m, 1); ctx.rotate(-0.85); poly(ctx, [[0, -2], [S * 1.35, -1.5], [S * 1.6, 0], [S * 1.35, 1.6], [0, 2]], vgrad(ctx, '#dfe6ee', -2, 2, 0.4, -0.25), 1.2); ctx.fillStyle = '#c8a040'; ctx.fillRect(-1, -4.5, 2.6, 9); ctx.restore(); }
+      if (role === 'baton') { limb(ctx, [[hx, hy], [hx + m * S * 0.75, hy - S * 0.55]], 1.6, '#fff4d8'); ctx.font = `bold ${S * 0.72 | 0}px serif`; ctx.textAlign = 'center'; for (let i = 0; i < 4; i++) { const a = t * 1.3 + i * 1.57; ctx.fillStyle = `rgba(226,190,255,${0.6 + 0.4 * Math.sin(a)})`; ctx.fillText(i % 2 ? '♪' : '♫', Math.cos(a) * S * 1.75, -S * 1.1 + Math.sin(a) * S * 0.5); } ctx.textAlign = 'left'; }
+      if (role === 'book') { poly(ctx, [[hx - S * 0.4, hy - S * 0.2], [hx, hy - S * 0.05], [hx + S * 0.4, hy - S * 0.2], [hx + S * 0.4, hy + S * 0.22], [hx, hy + S * 0.38], [hx - S * 0.4, hy + S * 0.22]], '#eafff8', 1.4); ctx.strokeStyle = 'rgba(30,110,110,.7)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, hy - S * 0.05); ctx.lineTo(hx, hy + S * 0.38); ctx.stroke(); }
+      limb(ctx, [[m * S * 0.36, -S * 0.98], [m * S * 0.74, -S * 0.72], [hx, hy]], S * 0.26, robe); SP.ball(ctx, hx, hy, S * 0.16, S * 0.16, bone);
+      // 頭
+      const y = -S * 1.52;
+      if (!conductor) { ctx.beginPath(); ctx.moveTo(-S * 0.66, y + S * 0.62); ctx.quadraticCurveTo(-S * 0.78, y - S * 0.62, 0, y - S * 0.86); ctx.quadraticCurveTo(S * 0.78, y - S * 0.62, S * 0.66, y + S * 0.62); ctx.closePath(); ctx.fillStyle = vgrad(ctx, robe, y - S * 0.8, y + S * 0.6, 0.3, -0.4); ctx.fill(); ctx.lineWidth = 1.6; ctx.strokeStyle = INK; ctx.stroke(); ctx.fillStyle = 'rgba(10,6,18,.85)'; ctx.beginPath(); ctx.ellipse(fx * 1.2, y + S * 0.06, S * 0.48, S * 0.55, 0, 0, 7); ctx.fill(); }
+      const X = fx * 1.8;
+      if (golem) { poly(ctx, [[X - S * 0.38, y - S * 0.32], [X + S * 0.38, y - S * 0.32], [X + S * 0.32, y + S * 0.4], [X - S * 0.32, y + S * 0.4]], vgrad(ctx, bone, y - S * 0.3, y + S * 0.4), 1.4); ctx.fillStyle = '#1a1418'; ctx.fillRect(X - S * 0.28, y - S * 0.12, S * 0.56, S * 0.22); eyeGlow(ctx, X + Math.sin(t * 1.5) * S * 0.14, y, S * 0.1, eye); }
+      else if (archive) { eyeGlow(ctx, X, y + S * 0.04, S * 0.26, eye); ctx.strokeStyle = 'rgba(190,255,244,.8)'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.ellipse(X, y + S * 0.04, S * 0.4, S * 0.4, 0, t, t + 4.4); ctx.stroke(); }
+      else {
+        SP.ball(ctx, X, y, S * 0.44, S * 0.44, bone); SP.ball(ctx, X, y + S * 0.32, S * 0.26, S * 0.2, bone);
+        ctx.fillStyle = '#17101e'; for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(X + s * S * 0.18, y + S * 0.02, S * 0.13, S * 0.16, s * 0.2, 0, 7); ctx.fill(); } ctx.fillRect(X - 0.8, y + S * 0.18, 1.6, S * 0.1); ctx.fillRect(X - S * 0.15, y + S * 0.36, S * 0.3, 1);
+        for (const s of [-1, 1]) eyeGlow(ctx, X + s * S * 0.18, y + S * 0.02, S * 0.06 + 0.4, eye);
+        if (conductor) { // つば広の帽子と羽根
+          ctx.beginPath(); ctx.ellipse(X, y - S * 0.32, S * 0.78, S * 0.2, -0.08, 0, 7); ctx.fillStyle = SP.shade(robe, -0.2); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = INK; ctx.stroke();
+          poly(ctx, [[X - S * 0.42, y - S * 0.36], [X - S * 0.36, y - S * 0.98], [X + S * 0.38, y - S * 1.02], [X + S * 0.42, y - S * 0.36]], vgrad(ctx, robe, y - S, y - S * 0.3), 1.5); ctx.fillStyle = '#e8c860'; ctx.fillRect(X - S * 0.4, y - S * 0.52, S * 0.8, S * 0.13);
+          ctx.beginPath(); ctx.moveTo(X + S * 0.3, y - S * 0.5); ctx.quadraticCurveTo(X + S * 0.55, y - S * 1.7, X + S * 1.15, y - S * 1.45 + beat * 2); ctx.quadraticCurveTo(X + S * 0.8, y - S * 1.0, X + S * 0.3, y - S * 0.5); ctx.fillStyle = '#f4e8ff'; ctx.fill(); ctx.lineWidth = 1.2; ctx.stroke();
+        }
+      }
+    },
+    rabbit(ctx, e, S, C, t, fx, fy, m) { // 月兎
+      const fur = C(e.def.color || '#e8e8f0'), hop = e.aggro ? -Math.abs(Math.sin(t * 7)) * 4 : Math.sin(t * 2) * 0.6;
+      if (e.def.unique) { ctx.globalAlpha *= 0.85; ctx.strokeStyle = '#fff2c0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, -S * 1.25, S * 1.75, 0.7, Math.PI * 1.65); ctx.stroke(); ctx.globalAlpha /= 0.85; }
+      ctx.translate(0, hop); ctx.scale(m, 1);
+      SP.ball(ctx, -S * 0.86, -S * 0.1, S * 0.3, S * 0.3, fur); SP.ball(ctx, 0, -S * 0.32, S * 0.92, S * 0.82, fur);
+      for (const x of [-0.35, 0.5]) SP.ball(ctx, x * S, S * 0.44, S * 0.36, S * 0.2, fur);
+      const y = -S * 1.38;
+      for (const [x, r] of [[-0.3, -0.22], [0.28, 0.12]]) { ctx.save(); ctx.translate(x * S, y - S * 0.4); ctx.rotate(r + Math.sin(t * 2.5 + x) * 0.06); ctx.beginPath(); ctx.ellipse(0, -S * 0.72, S * 0.24, S * 0.84, 0, 0, 7); ctx.fillStyle = vgrad(ctx, fur, -S * 1.5, 0, 0.3, -0.18); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = INK; ctx.stroke(); ctx.beginPath(); ctx.ellipse(0, -S * 0.64, S * 0.11, S * 0.6, 0, 0, 7); ctx.fillStyle = 'rgba(255,170,190,.75)'; ctx.fill(); ctx.restore(); }
+      SP.ball(ctx, S * 0.05, y, S * 0.72, S * 0.64, fur);
+      for (const x of [-0.2, 0.42]) { ctx.fillStyle = e.hostile ? '#ff2a4e' : '#d8486a'; ctx.beginPath(); ctx.ellipse(x * S, y - S * 0.02, S * 0.13, S * 0.18, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x * S - S * 0.04, y - S * 0.1, S * 0.05, 0, 7); ctx.fill(); }
+      ctx.fillStyle = 'rgba(255,140,160,.45)'; for (const x of [-0.4, 0.6]) { ctx.beginPath(); ctx.ellipse(x * S, y + S * 0.2, S * 0.13, S * 0.08, 0, 0, 7); ctx.fill(); }
+      ctx.fillStyle = '#c86a80'; ctx.beginPath(); ctx.arc(S * 0.12, y + S * 0.15, S * 0.07, 0, 7); ctx.fill();
+      poly(ctx, [[-S * 0.52, -S * 0.86], [S * 0.62, -S * 0.86], [S * 0.5, -S * 0.62], [-S * 0.42, -S * 0.62]], C('#4a62b8'), 1.2); poly(ctx, [[-S * 0.42, -S * 0.72], [-S * 1.25, -S * 0.5 + Math.sin(t * 4) * 3], [-S * 1.05, -S * 0.18 + Math.sin(t * 4) * 3], [-S * 0.3, -S * 0.52]], C('#5a74cc'), 1.2); // 襟巻き
+    },
+    dragon(ctx, e, S, C, t, fx, fy, m) {
+      const gold = C('#dcb440'), deep = C('#a87a24'), belly = C('#fff0c0'), fly = e.flying ? -26 : 0, flap = Math.sin(t * (e.flying ? 12 : 2.4)) * (e.flying ? S * 0.55 : S * 0.14);
+      ctx.translate(0, fly); ctx.scale(m, 1);
+      const wing = s => { const rx = -S * 0.2, ry = -S * 1.1, k = s < 0 ? 0.82 : 1, X = q => rx - q * S * k * (s < 0 ? 0.75 : 1), Y = q => ry - q * S * k; // 翼(骨と膜)
+        ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(X(0.7), Y(1.55) - flap); ctx.quadraticCurveTo(X(1.2), Y(1.15) - flap * 0.7, X(2.35), Y(1.35) - flap * 0.9); ctx.quadraticCurveTo(X(1.7), Y(0.65) - flap * 0.4, X(2.0), Y(0.35) - flap * 0.3); ctx.quadraticCurveTo(X(1.35), Y(0.2), X(1.35), Y(-0.3)); ctx.quadraticCurveTo(X(0.8), Y(-0.15), rx, ry + S * 0.45); ctx.closePath();
+        ctx.fillStyle = vgrad(ctx, s < 0 ? deep : gold, -S * 2.8, -S * 0.5, 0.42, -0.4); ctx.fill(); ctx.lineWidth = 1.8; ctx.strokeStyle = INK; ctx.stroke();
+        ctx.strokeStyle = 'rgba(90,50,10,.55)'; ctx.lineWidth = 1.8; for (const [a, b, f] of [[2.35, 1.35, 0.9], [2.0, 0.35, 0.3], [1.35, -0.3, 0]]) { ctx.beginPath(); ctx.moveTo(X(0.7), Y(1.55) - flap); ctx.quadraticCurveTo(X((0.7 + a) / 2), Y((1.55 + b) / 2 + 0.12) - flap * 0.8, X(a), Y(b) - flap * f); ctx.stroke(); } };
+      wing(-1);
+      for (let i = 7; i >= 0; i--) { const q = i / 7, x = -S * 0.5 - q * S * 1.75, y = -S * 0.1 + Math.sin(t * 2 + i * 0.8) * S * 0.16 + q * S * 0.42, r = S * (0.62 - q * 0.46); SP.ball(ctx, x, y, r, r * 0.92, i % 2 ? gold : deep); if (i % 2 === 0 && i < 7) poly(ctx, [[x - r * 0.3, y - r * 0.75], [x - r * 0.1, y - r * 1.4], [x + r * 0.35, y - r * 0.72]], C('#fff0b8'), 1); } // 尾
+      for (const x of [-0.42, 0.42]) { limb(ctx, [[x * S, -S * 0.1], [x * S + S * 0.1, S * 0.5]], S * 0.28, deep); for (const k of [-1, 0, 1]) { ctx.fillStyle = '#fff6dc'; ctx.beginPath(); ctx.arc(x * S + S * 0.12 + k * S * 0.13, S * 0.62, S * 0.08, 0, 7); ctx.fill(); } }
+      SP.ball(ctx, 0, -S * 0.55, S * 0.95, S * 0.86, gold);
+      for (let k = 0; k < 4; k++) { ctx.fillStyle = SP.shade(belly, -k * 0.05); ctx.beginPath(); ctx.ellipse(S * 0.36, -S * 0.92 + k * S * 0.27, S * (0.34 + k * 0.03), S * 0.17, 0, 0, 7); ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(130,80,20,.45)'; ctx.stroke(); }
+      wing(1);
+      for (let i = 0; i < 4; i++) { const q = i / 3; SP.ball(ctx, S * (0.42 + q * 0.42), -S * (1.05 + q * 0.75), S * (0.46 - q * 0.1), S * (0.44 - q * 0.08), i % 2 ? deep : gold); } // 首
+      const hx = S * 1.02, hy = -S * 1.98 + Math.sin(t * 2) * 1.2;
+      for (const [o, l] of [[-0.28, 0], [-0.05, 0.12]]) poly(ctx, [[hx + o * S, hy - S * 0.26], [hx + (o - 0.62) * S, hy - S * (0.95 + l)], [hx + (o + 0.22) * S, hy - S * 0.34]], vgrad(ctx, '#fff2cc', hy - S, hy - S * 0.3, 0.3, -0.3), 1.3);
+      SP.ball(ctx, hx, hy, S * 0.5, S * 0.44, gold);
+      poly(ctx, [[hx + S * 0.22, hy - S * 0.24], [hx + S * 1.0, hy + S * 0.02], [hx + S * 1.02, hy + S * 0.22], [hx + S * 0.2, hy + S * 0.36]], vgrad(ctx, gold, hy - S * 0.3, hy + S * 0.4, 0.4, -0.25), 1.5);
+      ctx.fillStyle = '#5a3408'; ctx.beginPath(); ctx.arc(hx + S * 0.88, hy + S * 0.04, S * 0.06, 0, 7); ctx.fill(); ctx.lineWidth = 1.3; ctx.strokeStyle = INK; ctx.beginPath(); ctx.moveTo(hx + S * 1.0, hy + S * 0.18); ctx.lineTo(hx + S * 0.34, hy + S * 0.2); ctx.stroke();
+      ctx.strokeStyle = C('#fff0b8'); ctx.lineWidth = 1.6; for (const k of [0, 1]) { ctx.beginPath(); ctx.moveTo(hx + S * 0.82, hy + S * 0.14); ctx.quadraticCurveTo(hx + S * 1.3, hy + S * (0.5 + k * 0.2), hx + S * (1.05 - k * 0.2), hy + S * (0.95 + k * 0.1) + Math.sin(t * 3 + k) * 3); ctx.stroke(); }
+      eyeGlow(ctx, hx + S * 0.2, hy - S * 0.08, S * 0.12, e.hostile ? '#ff4a3a' : '#8ff0ff');
+      ctx.strokeStyle = `rgba(255,226,120,${0.7 + 0.25 * Math.sin(t * 3)})`; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.ellipse(hx - S * 0.1, hy - S * 1.12, S * 0.62, S * 0.2, 0, 0, 7); ctx.stroke(); // 天冠
+    },
+    horse(ctx, e, S, C, t, fx, fy, m) { // 機馬
+      const steel = C('#7d8ca0'), dark = C(e.def.color || '#4a5563'), en = '#94ecd8', g = e.aggro ? t * 14 : t * 2, a = e.aggro ? 1 : 0.12, by = -S * 0.95;
+      ctx.scale(m, 1);
+      const leg = (x, p, c) => { const k = Math.sin(g + p) * a; limb(ctx, [[x, by + S * 0.3], [x + k * S * 0.35, by + S * 0.95], [x + k * S * 0.6 - S * 0.05, S * 0.6]], S * 0.2, c); SP.ball(ctx, x + k * S * 0.35, by + S * 0.95, S * 0.15, S * 0.15, steel); };
+      leg(-S * 0.85, 0.6, dark); leg(S * 0.55, 2.4, dark);
+      ctx.beginPath(); for (let i = 0; i <= 4; i++) { const w = Math.sin(t * 8 - i) * 2.5; ctx.lineTo(-S * 1.15 - i * S * 0.3, by - S * 0.3 + i * i * S * 0.07 + w); } ctx.strokeStyle = 'rgba(148,236,216,.75)'; ctx.lineWidth = S * 0.24; ctx.lineCap = 'round'; ctx.stroke(); // 光の尾
+      SP.ball(ctx, -S * 0.62, by, S * 0.72, S * 0.62, dark); SP.ball(ctx, S * 0.5, by, S * 0.74, S * 0.64, dark);
+      poly(ctx, [[-S * 0.75, by - S * 0.58], [S * 0.7, by - S * 0.6], [S * 0.86, by + S * 0.05], [S * 0.1, by + S * 0.3], [-S * 0.8, by + S * 0.05]], vgrad(ctx, steel, by - S * 0.6, by + S * 0.3), 1.5);
+      ctx.strokeStyle = `rgba(148,236,216,${0.65 + 0.35 * Math.sin(t * 6)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-S * 0.7, by - S * 0.2); ctx.lineTo(-S * 0.1, by - S * 0.2); ctx.lineTo(S * 0.1, by); ctx.lineTo(S * 0.72, by); ctx.stroke();
+      leg(-S * 0.55, 2.6, steel); leg(S * 0.85, 0.2, steel);
+      const hx = S * 1.55, hy = by - S * 1.15;
+      for (let i = 0; i < 5; i++) { const q = i / 4, x = S * (0.55 + q * 0.62), y = by - S * (0.5 + q * 0.95), w = Math.sin(t * 9 + i) * 2; poly(ctx, [[x, y], [x - S * 0.62 + w, y - S * 0.22], [x - S * 0.06, y + S * 0.3]], 'rgba(148,236,216,.72)', 0); } // 光のたてがみ
+      poly(ctx, [[S * 0.42, by - S * 0.42], [S * 1.12, by - S * 1.42], [S * 1.62, by - S * 1.05], [S * 1.05, by + S * 0.12]], vgrad(ctx, dark, by - S * 1.4, by), 1.6);
+      poly(ctx, [[hx - S * 0.4, hy - S * 0.42], [hx + S * 0.14, hy - S * 0.36], [hx + S * 0.78, hy + S * 0.28], [hx + S * 0.6, hy + S * 0.56], [hx - S * 0.2, hy + S * 0.22]], vgrad(ctx, steel, hy - S * 0.4, hy + S * 0.5), 1.6);
+      poly(ctx, [[hx - S * 0.3, hy - S * 0.36], [hx - S * 0.26, hy - S * 0.86], [hx - S * 0.02, hy - S * 0.38]], steel, 1.3); poly(ctx, [[hx + S * 0.02, hy - S * 0.34], [hx + S * 0.5, hy - S * 1.15], [hx + S * 0.22, hy - S * 0.24]], en, 1.2);
+      eyeGlow(ctx, hx + S * 0.12, hy - S * 0.06, S * 0.12, '#ff4a6b');
+    },
+    // ---- 丸い体の仲間(種類ごとに姿を変える) ----
+    slime(ctx, e, S, C, t, fx, fy) {
+      const col = C(e.def.color || '#6ec8e0'), sq = 1 + Math.sin((e.spawnT || e.t || 0) * 4.2) * 0.07 - (e.state === 'windup' ? 0.18 : 0) + (e.state === 'lunge' ? 0.14 : 0), w = S * 1.12 * (2 - sq), h = S * 1.75 * sq, y0 = S * 0.62;
+      ctx.beginPath(); ctx.moveTo(0, y0 - h); ctx.bezierCurveTo(w * 0.55, y0 - h * 0.92, w * 1.08, y0 - h * 0.42, w, y0 - h * 0.14); ctx.quadraticCurveTo(w * 0.86, y0 + 1, 0, y0 + 1); ctx.quadraticCurveTo(-w * 0.86, y0 + 1, -w, y0 - h * 0.14); ctx.bezierCurveTo(-w * 1.08, y0 - h * 0.42, -w * 0.55, y0 - h * 0.92, 0, y0 - h); ctx.closePath();
+      ctx.fillStyle = vgrad(ctx, col, -S * 1.2, S * 0.7, 0.5, -0.28); ctx.fill(); ctx.lineWidth = 1.7; ctx.strokeStyle = INK; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.beginPath(); ctx.ellipse(0, y0 - h * 0.12, w * 0.66, h * 0.08, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.beginPath(); ctx.ellipse(-w * 0.42, y0 - h * 0.66, w * 0.15, h * 0.12, -0.6, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(-w * 0.18, y0 - h * 0.82, w * 0.06, 0, 7); ctx.fill();
+      cuteEyes(ctx, 0, y0 - h * 0.40, S * 0.42, S * 0.24, e.def.eyeColor === '#333' ? '#2a4a5c' : '#5a2414', fx, fy, e.aggro);
+      ctx.lineWidth = 1.4; ctx.strokeStyle = 'rgba(30,20,40,.75)'; ctx.beginPath(); ctx.arc(fx * S * 0.25, y0 - h * 0.24, S * 0.15, 0.2, 2.9); ctx.stroke();
+    },
+    goblin(ctx, e, S, C, t, fx, fy, m) {
+      const skin = C(e.def.color || '#7a9a4a'), cloth = C(e.def.horns ? '#7a3a34' : '#8a6238'), chief = !!e.def.horns, mv = e.state === 'chase' || e.state === 'lunge' ? Math.sin(t * 13 + e.x) : Math.sin(t * 2 + e.x) * 0.15, up = e.state === 'windup' ? -1.5 : e.state === 'lunge' ? 0.6 : -0.75 + mv * 0.12;
+      for (const s of [-1, 1]) { limb(ctx, [[s * S * 0.32, S * 0.1], [s * S * 0.36 + mv * s * 2, S * 0.5]], S * 0.26, skin); SP.ball(ctx, s * S * 0.4 + mv * s * 2.4, S * 0.62, S * 0.26, S * 0.17, C('#4a3426')); }
+      limb(ctx, [[-m * S * 0.5, -S * 0.42], [-m * S * 0.82, -S * 0.05 + mv]], S * 0.22, skin);
+      poly(ctx, [[-S * 0.52, -S * 0.62], [S * 0.52, -S * 0.62], [S * 0.66, S * 0.18], [S * 0.34, S * 0.34], [S * 0.12, S * 0.2], [-S * 0.12, S * 0.36], [-S * 0.36, S * 0.2], [-S * 0.66, S * 0.26]], vgrad(ctx, cloth, -S * 0.7, S * 0.4), 1.5);
+      ctx.fillStyle = C('#4a3018'); ctx.fillRect(-S * 0.58, -S * 0.16, S * 1.16, S * 0.16); ctx.fillStyle = C('#e0b84c'); ctx.fillRect(-S * 0.13, -S * 0.18, S * 0.26, S * 0.2);
+      const y = -S * 1.12;
+      for (const s of [-1, 1]) { poly(ctx, [[s * S * 0.5, y - S * 0.16], [s * S * 1.36, y - S * 0.46], [s * S * 0.62, y + S * 0.26]], vgrad(ctx, skin, y - S * 0.4, y + S * 0.3), 1.4); ctx.fillStyle = 'rgba(200,90,90,.45)'; ctx.beginPath(); ctx.moveTo(s * S * 0.62, y - S * 0.1); ctx.lineTo(s * S * 1.1, y - S * 0.34); ctx.lineTo(s * S * 0.68, y + S * 0.12); ctx.fill(); }
+      SP.ball(ctx, 0, y, S * 0.74, S * 0.66, skin);
+      if (chief) { for (const s of [-1, 1]) poly(ctx, [[s * S * 0.26, y - S * 0.56], [s * S * 0.66, y - S * 1.15], [s * S * 0.56, y - S * 0.34]], vgrad(ctx, '#f4ecd8', y - S * 1.1, y - S * 0.3), 1.3); ctx.strokeStyle = '#d04a3a'; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(-S * 0.3, y + S * 0.12); ctx.lineTo(-S * 0.5, y + S * 0.28); ctx.moveTo(S * 0.3, y + S * 0.12); ctx.lineTo(S * 0.5, y + S * 0.28); ctx.stroke(); }
+      else poly(ctx, [[-S * 0.66, y - S * 0.2], [-S * 0.36, y - S * 0.74], [S * 0.36, y - S * 0.74], [S * 0.66, y - S * 0.2], [0, y - S * 0.36]], vgrad(ctx, cloth, y - S * 0.8, y - S * 0.1), 1.4); // 頭巾
+      cuteEyes(ctx, 0, y + S * 0.02, S * 0.28, S * 0.18, e.def.eyeColor || '#ffd75e', fx, fy, e.aggro);
+      SP.ball(ctx, fx * S * 0.34, y + S * 0.24, S * 0.17, S * 0.14, skin);
+      ctx.fillStyle = '#fffaf0'; for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(fx * S * 0.2 + s * S * 0.16 - 1.4, y + S * 0.42); ctx.lineTo(fx * S * 0.2 + s * S * 0.16, y + S * 0.24); ctx.lineTo(fx * S * 0.2 + s * S * 0.16 + 1.4, y + S * 0.42); ctx.fill(); }
+      ctx.save(); ctx.translate(m * S * 0.62, -S * 0.34); ctx.scale(m, 1); ctx.rotate(up); // 棍棒
+      poly(ctx, [[0, -1.6], [S * 0.8, -S * 0.18], [S * 1.34, -S * 0.27], [S * 1.42, S * 0.2], [S * 0.8, S * 0.2], [0, 1.6]], vgrad(ctx, '#8a6038', -S * 0.3, S * 0.3), 1.5); ctx.fillStyle = '#d8d0c0'; for (const [a, b] of [[1.0, -0.22], [1.3, 0], [1.05, 0.2]]) { ctx.beginPath(); ctx.arc(a * S, b * S, 1.4, 0, 7); ctx.fill(); } ctx.restore();
+      SP.ball(ctx, m * S * 0.66, -S * 0.34, S * 0.19, S * 0.18, skin);
+    },
+    wisp(ctx, e, S, C, t, fx, fy) { // 宙に浮く火の玉
+      const col = C(e.def.color || '#8fa0e0'), b = -S * 0.8 + Math.sin(t * 2.6 + e.x) * 3;
+      ctx.translate(0, b);
+      ctx.save(); ctx.globalAlpha *= 0.5; ctx.fillStyle = SP.memoGrad('wg' + col + S, () => { const g = ctx.createRadialGradient(0, 0, S * 0.4, 0, 0, S * 2.3); g.addColorStop(0, SP.shade(col, 0.2)); g.addColorStop(1, 'rgba(120,140,240,0)'); return g; }); ctx.beginPath(); ctx.arc(0, 0, S * 2.3, 0, 7); ctx.fill(); ctx.restore();
+      for (const [k, c] of [[1, SP.shade(col, -0.05)], [0.72, SP.shade(col, 0.45)]]) { const w = Math.sin(t * 8 + k * 3) * S * 0.18, r = S * k; ctx.beginPath(); ctx.moveTo(w * 2, -r * 2.15); ctx.quadraticCurveTo(r * 0.5 + w, -r * 1.2, r, 0); ctx.arc(0, 0, r, 0, Math.PI); ctx.quadraticCurveTo(-r * 0.62 + w, -r * 0.95, w * 2, -r * 2.15); ctx.fillStyle = c; ctx.fill(); if (k === 1) { ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(50,50,110,.55)'; ctx.stroke(); } }
+      ctx.fillStyle = '#20204a'; for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(fx * S * 0.2 + s * S * 0.27, fy * S * 0.12, S * 0.11, S * 0.18, 0, 0, 7); ctx.fill(); }
+      if (e.aggro) { ctx.beginPath(); ctx.ellipse(fx * S * 0.2, S * 0.36, S * 0.13, S * 0.1, 0, 0, 7); ctx.fill(); }
+    },
+    stalker(ctx, e, S, C, t, fx, fy, m) { // 頭巾の狙撃手
+      const cl = C(e.def.color || '#3a5c34'), eye = e.def.eyeColor || '#7ee0a3', pull = e.state === 'windup' ? 1 : 0.4;
+      for (const s of [-1, 1]) SP.ball(ctx, s * S * 0.34, S * 0.6, S * 0.24, S * 0.16, C('#3a2c22'));
+      ctx.beginPath(); ctx.moveTo(-S * 0.5, -S * 0.9); ctx.quadraticCurveTo(-S * 0.9, S * 0.1, -S * 0.8, S * 0.5); ctx.lineTo(-S * 0.35, S * 0.36); ctx.lineTo(0, S * 0.56); ctx.lineTo(S * 0.38, S * 0.36); ctx.lineTo(S * 0.8, S * 0.5); ctx.quadraticCurveTo(S * 0.9, S * 0.1, S * 0.5, -S * 0.9); ctx.closePath(); ctx.fillStyle = vgrad(ctx, cl, -S, S * 0.6); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = INK; ctx.stroke();
+      const y = -S * 1.15; ctx.beginPath(); ctx.moveTo(-S * 0.72, y + S * 0.48); ctx.quadraticCurveTo(-S * 0.82, y - S * 0.5, -m * S * 0.2, y - S * 0.95); ctx.quadraticCurveTo(S * 0.86, y - S * 0.44, S * 0.72, y + S * 0.48); ctx.quadraticCurveTo(0, y + S * 0.72, -S * 0.72, y + S * 0.48); ctx.fillStyle = vgrad(ctx, cl, y - S, y + S * 0.6, 0.36, -0.2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(10,14,12,.9)'; ctx.beginPath(); ctx.ellipse(fx * S * 0.16, y + S * 0.08, S * 0.46, S * 0.42, 0, 0, 7); ctx.fill(); for (const s of [-1, 1]) eyeGlow(ctx, fx * S * 0.24 + s * S * 0.19, y + S * 0.06, S * 0.09 + 0.3, eye);
+      poly(ctx, [[-m * S * 0.3, y - S * 0.8], [-m * S * 0.95, y - S * 1.15], [-m * S * 0.6, y - S * 0.55]], C('#7ab04a'), 1.1);
+      ctx.save(); ctx.translate(S * 0.62 * fx + m * S * 0.3, -S * 0.3); ctx.rotate(Math.atan2(fy, fx)); ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(0, 0, S * 0.92, -1.15, 1.15); ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.stroke(); ctx.lineWidth = 2.2; ctx.strokeStyle = '#b08850'; ctx.stroke();
+      const bx = Math.cos(1.15) * S * 0.92, by = Math.sin(1.15) * S * 0.92; ctx.lineWidth = 1; ctx.strokeStyle = '#f4f0e0'; ctx.beginPath(); ctx.moveTo(bx, -by); ctx.lineTo(bx - pull * S * 0.5, 0); ctx.lineTo(bx, by); ctx.stroke(); ctx.lineWidth = 1.8; ctx.strokeStyle = '#d8c8a0'; ctx.beginPath(); ctx.moveTo(bx - pull * S * 0.5, 0); ctx.lineTo(S * 1.12, 0); ctx.stroke(); poly(ctx, [[S * 1.05, -2.4], [S * 1.42, 0], [S * 1.05, 2.4]], '#dfe6ee', 1); ctx.restore();
+    },
+    lurker(ctx, e, S, C, t, fx, fy) { // 泥をまとった塊
+      const col = C(e.def.color || '#6b5b3a'), sea = G.world.zone && G.world.zone.underwater;
+      for (const [x, y, r] of [[-0.72, 0.05, 0.5], [0.74, 0.08, 0.48], [0, -0.32, 0.98], [-0.34, -0.92, 0.42], [0.4, -0.86, 0.38]]) SP.ball(ctx, x * S, y * S + Math.sin(t * 2.4 + x * 4) * 1.2, r * S, r * S * 0.92, col);
+      if (sea) for (const s of [-1, 1]) poly(ctx, [[s * S * 0.7, -S * 0.5], [s * S * 1.5, -S * 0.9 + Math.sin(t * 5) * 3], [s * S * 1.35, -S * 0.1], [s * S * 0.8, 0]], vgrad(ctx, col, -S, 0, 0.4, -0.2), 1.3);
+      else { ctx.strokeStyle = '#8aa050'; ctx.lineWidth = 2; ctx.lineCap = 'round'; for (const [x, k] of [[-0.3, -2], [0.05, 1], [0.36, 2]]) { ctx.beginPath(); ctx.moveTo(x * S, -S * 1.15); ctx.quadraticCurveTo(x * S + k, -S * 1.5, x * S + k * 2.4 + Math.sin(t * 3 + x) * 2, -S * 1.72); ctx.stroke(); } }
+      ctx.fillStyle = '#17100c'; ctx.beginPath(); ctx.ellipse(fx * S * 0.2, -S * 0.02, S * 0.52, S * (e.aggro ? 0.3 : 0.15), 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#f4ead0'; for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.moveTo(fx * S * 0.2 + i * S * 0.18 - 2, -S * (e.aggro ? 0.27 : 0.14)); ctx.lineTo(fx * S * 0.2 + i * S * 0.18, -S * 0.02); ctx.lineTo(fx * S * 0.2 + i * S * 0.18 + 2, -S * (e.aggro ? 0.27 : 0.14)); ctx.fill(); }
+      for (const s of [-1, 1]) eyeGlow(ctx, fx * S * 0.24 + s * S * 0.36, -S * 0.5, S * 0.13, e.def.eyeColor || '#c8e6b0');
+    },
+    angler(ctx, e, S, C, t, fx, fy, m) { // 提灯魚
+      const col = C('#28506e'), sw = Math.sin(t * 6), lit = 0.7 + 0.3 * Math.sin(t * 4);
+      ctx.translate(0, -S * 0.5 + Math.sin(t * 2 + e.x) * 2); ctx.scale(m, 1);
+      poly(ctx, [[-S * 0.8, 0], [-S * 1.65, -S * 0.55 + sw * 3], [-S * 1.4, 0], [-S * 1.65, S * 0.55 + sw * 3]], vgrad(ctx, col, -S * 0.6, S * 0.6), 1.4); poly(ctx, [[-S * 0.35, -S * 0.72], [-S * 0.2, -S * 1.35], [S * 0.35, -S * 0.78]], vgrad(ctx, col, -S * 1.3, -S * 0.6), 1.3);
+      SP.ball(ctx, 0, 0, S * 1.05, S * 0.92, col); poly(ctx, [[-S * 0.3, S * 0.1], [-S * 0.75, S * 0.5 + sw * 2], [-S * 0.12, S * 0.4]], SP.shade(col, 0.2), 1.2);
+      ctx.fillStyle = '#120a14'; ctx.beginPath(); ctx.moveTo(S * 0.16, S * 0.12); ctx.quadraticCurveTo(S * 0.75, -S * 0.16, S * 1.08, -S * 0.02); ctx.quadraticCurveTo(S * 0.95, S * 0.62, S * 0.3, S * 0.56); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#f6f0dc'; for (let i = 0; i < 4; i++) { const x = S * (0.34 + i * 0.2); ctx.beginPath(); ctx.moveTo(x - 2, S * 0.02); ctx.lineTo(x, S * 0.28); ctx.lineTo(x + 2, S * 0.0); ctx.fill(); ctx.beginPath(); ctx.moveTo(x - 2, S * 0.52); ctx.lineTo(x, S * 0.3); ctx.lineTo(x + 2, S * 0.5); ctx.fill(); }
+      eyeGlow(ctx, S * 0.42, -S * 0.36, S * 0.14, '#ff9a4a');
+      ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(S * 0.2, -S * 0.85); ctx.quadraticCurveTo(S * 0.7, -S * 1.8, S * 1.4, -S * 1.15); ctx.stroke(); ctx.globalAlpha *= lit; eyeGlow(ctx, S * 1.42, -S * 1.05, S * 0.26, e.def.eyeColor || '#ffd75e'); ctx.globalAlpha /= lit;
+    },
+    kraken(ctx, e, S, C, t, fx, fy) { // 深潭の主
+      const col = C(e.def.color || '#2c3e5c'), hi = C('#4a6c98');
+      aura(ctx, S, '70,150,240', t);
+      for (let k = 0; k < 8; k++) { const a = (k / 7 - 0.5) * 2.7, s = Math.sin(a), z = Math.cos(a); for (let i = 5; i >= 0; i--) { const q = i / 5, x = s * S * (0.55 + q * 1.15) + Math.sin(t * 2.2 + k + q * 3) * S * 0.12 * q, y = S * 0.15 + z * S * 0.22 + q * S * 0.42 - Math.sin(q * 3.1) * S * 0.16, r = S * (0.27 - q * 0.19); SP.ball(ctx, x, y, r, r * 0.9, k % 2 ? col : hi); } }
+      for (const s of [-1, 1]) poly(ctx, [[s * S * 0.55, -S * 1.6], [s * S * 1.3, -S * 1.75 + Math.sin(t * 2.4) * 3], [s * S * 0.85, -S * 0.95]], vgrad(ctx, hi, -S * 1.8, -S * 0.9), 1.6); // ひれ
+      ctx.beginPath(); ctx.moveTo(0, -S * 2.3); ctx.bezierCurveTo(S * 0.85, -S * 1.8, S * 1.02, -S * 0.7, S * 0.82, S * 0.05); ctx.quadraticCurveTo(0, S * 0.5, -S * 0.82, S * 0.05); ctx.bezierCurveTo(-S * 1.02, -S * 0.7, -S * 0.85, -S * 1.8, 0, -S * 2.3); ctx.closePath(); ctx.fillStyle = vgrad(ctx, col, -S * 2.3, S * 0.4, 0.4, -0.42); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
+      for (const [x, y, r] of [[-0.35, -1.5, 0.12], [0.3, -1.65, 0.09], [0.42, -1.2, 0.13], [-0.12, -1.85, 0.08]]) { ctx.fillStyle = `rgba(110,200,255,${0.4 + 0.35 * Math.sin(t * 2 + x * 9)})`; ctx.beginPath(); ctx.arc(x * S, y * S, r * S, 0, 7); ctx.fill(); }
+      for (const s of [-1, 1]) { const x = s * S * 0.4 + fx * S * 0.12, y = -S * 0.52 + fy * S * 0.05; ctx.fillStyle = '#eaf6ff'; ctx.beginPath(); ctx.ellipse(x, y, S * 0.25, S * 0.2, s * 0.3, 0, 7); ctx.fill(); ctx.lineWidth = 1.5; ctx.stroke(); eyeGlow(ctx, x + fx * S * 0.05, y, S * 0.115, e.def.eyeColor || '#5eb9ff'); ctx.lineWidth = S * 0.1; ctx.strokeStyle = SP.shade(col, -0.45); ctx.beginPath(); ctx.moveTo(x + s * S * 0.28, y - S * 0.3); ctx.lineTo(x - s * S * 0.22, y - S * 0.14); ctx.stroke(); ctx.strokeStyle = INK; }
+    },
+  };
+  const BLOB_LOOK = { slime: 'slime', magma_slime: 'slime', goblin: 'goblin', goblin_chief: 'goblin', night_wisp: 'wisp', sky_wisp: 'wisp', forest_stalker: 'stalker', mudlurker: 'lurker', deep_lurker: 'lurker', angler: 'angler', yoglim: 'kraken' };
+  // 姿だけを描く(戦場の敵・仲間にした魔物・登場カットインで共用)
+  const paintShape = (ctx, e, col0) => {
+    const sh = e.def.shape && e.def.shape !== 'blob' ? e.def.shape : BLOB_LOOK[e.defId || e.def.id];
     const flash = e.state === 'windup' && Math.sin(G.world.animT * 30) > 0;
-    const bodyCol = flash ? '#fff' : col;
-    const sh = e.def.shape || 'blob';
-    const S = e.r;
-
-    if (e.dormant && e.def.ai === 'scorpion') {
-      // 水晶擬態
-      ctx.fillStyle = `rgba(140,220,255,.9)`;
-      ctx.beginPath();
-      ctx.moveTo(px, py - S * 1.6); ctx.lineTo(px + S, py + S * 0.4);
-      ctx.lineTo(px, py + S * 0.8); ctx.lineTo(px - S, py + S * 0.4);
-      ctx.closePath(); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.fillRect(px - 1, py - S, 2, S * 0.8);
+    const f = e.facing || 0, fx = Math.cos(f), fy = Math.sin(f);
+    (PAINT[sh] || PAINT.slime)(ctx, e, e.r, hex => flash ? '#ffffff' : hex, G.world.animT || 0, fx, fy, fx >= 0 ? 1 : -1);
+  };
+  const drawEnemy = (ctx, cam, e) => {
+    const px = e.x - cam.x, py = e.y - cam.y, S = e.r;
+    ctx.save();
+    ctx.translate(px, py);
+    if (e.burrowed) { // 地中: 盛り上がった土が進む
+      for (const [x, y, r] of [[-9, 2, 6], [8, 3, 6], [0, -1, 8.5]]) SP.ball(ctx, x, y + Math.sin(G.world.animT * 20 + x) * 1.2, r, r * 0.6, '#7a6844');
       ctx.restore(); return;
     }
-
-    switch (sh) {
-      case 'wolf': {
-        const baseHex = flash ? '#ffffff' : (e.def.color || '#8a6a4a');
-        const running = e.aggro && (e.state === 'chase' || e.state === 'lunge');
-        const gait = running ? Math.sin(G.world.animT * 18 + e.x * 0.1) : Math.sin(G.world.animT * 2 + e.x * 0.1) * 0.2;
-        // 脚(走行サイクル)
-        ctx.strokeStyle = G.Sprite.shade(baseHex, -0.35); ctx.lineWidth = 3; ctx.lineCap = 'round';
-        for (let i = 0; i < 4; i++) {
-          const lx = px + (i - 1.5) * S * 0.6;
-          const ph = gait * (i % 2 ? 1 : -1);
-          ctx.beginPath();
-          ctx.moveTo(lx, py - 3);
-          ctx.lineTo(lx + ph * 4, py + S * 0.55);
-          ctx.stroke();
-        }
-        // 胴(グラデ+輪郭)
-        const wg = ctx.createLinearGradient(px, py - 4 - S, px, py + S * 0.5);
-        wg.addColorStop(0, G.Sprite.shade(baseHex, 0.22));
-        wg.addColorStop(1, G.Sprite.shade(baseHex, -0.25));
-        ctx.fillStyle = wg;
-        ctx.beginPath(); ctx.ellipse(px, py - 5 + Math.abs(gait) * 1.5, S * 1.45, S * 0.8, 0, 0, 7);
-        ctx.fill();
-        ctx.lineWidth = 1.6; ctx.strokeStyle = G.Sprite.OUTLINE; ctx.stroke();
-        // 尻尾(なびき)
-        const ta = e.facing + Math.PI;
-        ctx.strokeStyle = G.Sprite.shade(baseHex, -0.1); ctx.lineWidth = 3.4;
-        ctx.beginPath();
-        ctx.moveTo(px + Math.cos(ta) * S * 1.3, py - 8);
-        ctx.quadraticCurveTo(
-          px + Math.cos(ta) * S * 1.9, py - 14 - Math.sin(G.world.animT * (running ? 12 : 3)) * 3,
-          px + Math.cos(ta) * S * 2.2, py - 10);
-        ctx.stroke();
-        // 頭+耳+眼
-        const hx = px + Math.cos(e.facing) * S * 1.25, hy = py - 8 + Math.sin(e.facing) * S * 0.6;
-        ctx.fillStyle = wg;
-        ctx.beginPath(); ctx.arc(hx, hy, S * 0.62, 0, 7); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = G.Sprite.shade(baseHex, -0.15);
-        ctx.beginPath(); ctx.moveTo(hx - 4, hy - S * 0.5); ctx.lineTo(hx - 1, hy - S * 1.15); ctx.lineTo(hx + 2, hy - S * 0.5); ctx.closePath(); ctx.fill(); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(hx + 2, hy - S * 0.5); ctx.lineTo(hx + 5, hy - S * 1.05); ctx.lineTo(hx + 7, hy - S * 0.45); ctx.closePath(); ctx.fill(); ctx.stroke();
-        // 鼻先
-        ctx.fillStyle = G.Sprite.shade(baseHex, 0.1);
-        ctx.beginPath(); ctx.ellipse(hx + Math.cos(e.facing) * S * 0.45, hy + 1, S * 0.32, S * 0.2, e.facing, 0, 7); ctx.fill();
-        // 眼(残光)
-        ctx.save(); ctx.globalCompositeOperation = 'lighter';
-        ctx.fillStyle = e.def.eyeColor || '#ffd75e';
-        ctx.beginPath(); ctx.arc(hx + Math.cos(e.facing) * 3, hy - 2.5, 1.9, 0, 7); ctx.fill();
-        ctx.restore();
-        if (e.def.unique) { // 七凶星オーラ
-          ctx.strokeStyle = `rgba(160,80,220,${0.4 + 0.3 * Math.sin(G.world.animT * 4)})`;
-          ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(px, py - 4, S * 1.8, 0, 7); ctx.stroke();
-        }
-        break;
+    ctx.fillStyle = 'rgba(8,6,16,.30)';
+    ctx.beginPath(); ctx.ellipse(0, S * 0.68, S * 1.02, S * 0.36, 0, 0, 7); ctx.fill();
+    if (e.dormant && e.def.ai === 'scorpion') { // 水晶擬態
+      for (const [x, k, h] of [[-0.55, 0.34, 1.1], [0.5, 0.36, 1.25], [0, 0.46, 1.9]]) {
+        poly(ctx, [[(x - k) * S, S * 0.5], [(x - k * 0.7) * S, -S * h * 0.6], [x * S, -S * h], [(x + k * 0.7) * S, -S * h * 0.6], [(x + k) * S, S * 0.5]], vgrad(ctx, '#7fd4f8', -S * 1.9, S * 0.5, 0.55, -0.35), 1.4);
+        ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.moveTo((x - k * 0.55) * S, S * 0.3); ctx.lineTo((x - k * 0.45) * S, -S * h * 0.55); ctx.lineTo(x * S, -S * h * 0.92); ctx.lineTo((x - k * 0.1) * S, S * 0.4); ctx.fill();
       }
-      case 'snake': {
-        // 蛇体(トレイル)
-        const tr = e.trail || [];
-        for (let i = tr.length - 1; i >= 0; i -= 2) {
-          const seg = tr[i];
-          const rr = S * (0.5 + 0.5 * (1 - i / Math.max(1, tr.length)));
-          ctx.fillStyle = i % 4 < 2 ? col : '#5c7a3a';
-          ctx.beginPath(); ctx.arc(seg.x - cam.x, seg.y - cam.y - 4, rr, 0, 7); ctx.fill();
-        }
-        ctx.fillStyle = bodyCol;
-        ctx.beginPath(); ctx.arc(px, py - 6, S, 0, 7); ctx.fill();
-        ctx.fillStyle = '#ffd75e';
-        const ex2 = Math.cos(e.facing) * S * 0.5, ey2 = Math.sin(e.facing) * S * 0.35;
-        ctx.beginPath(); ctx.arc(px + ex2 - 3, py - 8 + ey2, 2.2, 0, 7); ctx.fill();
-        ctx.beginPath(); ctx.arc(px + ex2 + 3, py - 8 + ey2, 2.2, 0, 7); ctx.fill();
-        // 舌
-        ctx.strokeStyle = '#ff6b6b'; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(px + Math.cos(e.facing) * S, py - 6 + Math.sin(e.facing) * S);
-        ctx.lineTo(px + Math.cos(e.facing) * (S + 8), py - 6 + Math.sin(e.facing) * (S + 8)); ctx.stroke();
-        break;
-      }
-      case 'scorpion': {
-        ctx.fillStyle = bodyCol;
-        ctx.beginPath(); ctx.ellipse(px, py - 3, S * 1.2, S * 0.8, 0, 0, 7); ctx.fill();
-        // 水晶の甲殻
-        ctx.fillStyle = 'rgba(140,220,255,.8)';
-        ctx.beginPath(); ctx.moveTo(px, py - S * 1.4); ctx.lineTo(px + S * 0.5, py - 2); ctx.lineTo(px - S * 0.5, py - 2); ctx.fill();
-        // 鋏
-        const ca = e.facing;
-        for (const s of [-1, 1]) {
-          const cx = px + Math.cos(ca + s * 0.6) * S * 1.4, cy = py - 3 + Math.sin(ca + s * 0.6) * S * 1.0;
-          ctx.fillStyle = bodyCol;
-          ctx.beginPath(); ctx.arc(cx, cy, S * 0.4, 0, 7); ctx.fill();
-        }
-        // 尾針
-        ctx.strokeStyle = bodyCol; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(px - Math.cos(ca) * S, py - 3 - 2);
-        ctx.quadraticCurveTo(px - Math.cos(ca) * S * 1.8, py - S * 1.8, px - Math.cos(ca) * S * 1.2, py - S * 2.2);
-        ctx.stroke();
-        break;
-      }
-      case 'tree': {
-        ctx.fillStyle = '#5a4632';
-        ctx.fillRect(px - S * 0.4, py - S * 1.2, S * 0.8, S * 1.4);
-        ctx.fillStyle = bodyCol;
-        ctx.beginPath(); ctx.arc(px, py - S * 1.6, S * 1.1, 0, 7); ctx.fill();
-        // 怨嗟の貌
-        ctx.fillStyle = '#ffd75e';
-        ctx.beginPath(); ctx.arc(px - 4, py - S * 0.8, 2.5, 0, 7); ctx.fill();
-        ctx.beginPath(); ctx.arc(px + 4, py - S * 0.8, 2.5, 0, 7); ctx.fill();
-        ctx.strokeStyle = '#2a1f16'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(px, py - S * 0.5, 4, 0.2, Math.PI - 0.2); ctx.stroke();
-        break;
-      }
-      case 'ghost': {
-        ctx.globalAlpha = 0.85 + 0.15 * Math.sin(G.world.animT * 3);
-        ctx.fillStyle = bodyCol;
-        ctx.beginPath(); ctx.arc(px, py - S * 0.8, S, Math.PI, 0);
-        ctx.lineTo(px + S, py + 2);
-        for (let i = 2; i >= -2; i--) ctx.lineTo(px + i * S / 2.5, py + (i % 2 ? -3 : 3));
-        ctx.closePath(); ctx.fill();
-        // 兜と面頬
-        ctx.fillStyle = '#2a3340';
-        ctx.beginPath(); ctx.arc(px, py - S * 1.0, S * 0.75, Math.PI * 0.95, Math.PI * 2.05); ctx.fill();
-        ctx.fillStyle = e.def.eyeColor || '#94ecd8';
-        ctx.beginPath(); ctx.arc(px - 4, py - S * 0.85, 2, 0, 7); ctx.fill();
-        ctx.beginPath(); ctx.arc(px + 4, py - S * 0.85, 2, 0, 7); ctx.fill();
-        // 刀
-        const ka = e.facing;
-        ctx.strokeStyle = '#dfe6ee'; ctx.lineWidth = 2.5;
-        ctx.beginPath(); ctx.moveTo(px + Math.cos(ka) * 6, py - 8 + Math.sin(ka) * 6);
-        ctx.lineTo(px + Math.cos(ka) * (S + 16), py - 8 + Math.sin(ka) * (S + 16)); ctx.stroke();
-        break;
-      }
-      case 'lich': {
-        ctx.fillStyle = bodyCol;
-        ctx.beginPath(); ctx.arc(px, py - S * 0.6, S * 0.9, 0, 7); ctx.fill();
-        ctx.fillStyle = '#dfe6ee';
-        ctx.beginPath(); ctx.arc(px, py - S * 1.3, S * 0.55, 0, 7); ctx.fill();
-        ctx.fillStyle = '#1a1a24';
-        ctx.beginPath(); ctx.arc(px - 3, py - S * 1.35, 1.8, 0, 7); ctx.fill();
-        ctx.beginPath(); ctx.arc(px + 3, py - S * 1.35, 1.8, 0, 7); ctx.fill();
-        if (e.cloneRole === 'bow') { ctx.strokeStyle = '#c9b787'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(px + 8, py - 8, 7, -1.2, 1.2); ctx.stroke(); }
-        if (e.cloneRole === 'staff') { ctx.strokeStyle = '#7ee0a3'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(px + 8, py + 2); ctx.lineTo(px + 8, py - 18); ctx.stroke(); ctx.fillStyle = '#7ee0a3'; ctx.beginPath(); ctx.arc(px + 8, py - 20, 3, 0, 7); ctx.fill(); }
-        if (e.cloneRole === 'sword' || (!e.cloneRole && e.def.ai === 'lich')) { ctx.strokeStyle = '#dfe6ee'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(px + 6, py); ctx.lineTo(px + 16, py - 14); ctx.stroke(); }
-        break;
-      }
-      case 'rabbit': {
-        ctx.fillStyle = bodyCol;
-        ctx.beginPath(); ctx.arc(px, py - 5, S * 0.9, 0, 7); ctx.fill();
-        ctx.beginPath(); ctx.arc(px, py - S * 1.3, S * 0.6, 0, 7); ctx.fill();
-        // 長耳
-        for (const s of [-1, 1]) {
-          ctx.beginPath();
-          ctx.ellipse(px + s * 3, py - S * 2.2, 2.5, S * 0.75, s * 0.15, 0, 7); ctx.fill();
-        }
-        // 赤眼(月光)
-        ctx.fillStyle = e.hostile ? '#ff4a6b' : '#ffb8c8';
-        ctx.beginPath(); ctx.arc(px - 2.5, py - S * 1.35, 1.6, 0, 7); ctx.fill();
-        ctx.beginPath(); ctx.arc(px + 2.5, py - S * 1.35, 1.6, 0, 7); ctx.fill();
-        if (e.def.unique) {
-          ctx.strokeStyle = `rgba(220,225,255,${0.4 + 0.3 * Math.sin(G.world.animT * 3)})`;
-          ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(px, py - 8, S * 1.9, 0, 7); ctx.stroke();
-        }
-        break;
-      }
-      case 'dragon': {
-        const fly = e.flying ? -26 : 0;
-        // 蛇状の胴(うねり)
-        for (let i = 5; i >= 0; i--) {
-          const bx = px - Math.cos(e.facing) * i * S * 0.55 + Math.sin(G.world.animT * 2 + i) * 3;
-          const by = py + fly - 8 - Math.sin(G.world.animT * 2.4 + i * 0.8) * 3;
-          ctx.fillStyle = i % 2 ? '#c8a832' : '#e0c050';
-          ctx.beginPath(); ctx.arc(bx, by, S * (0.55 + 0.08 * (5 - i)), 0, 7); ctx.fill();
-        }
-        // 翼
-        const flap = Math.sin(G.world.animT * (e.flying ? 14 : 3)) * (e.flying ? 14 : 5);
-        ctx.fillStyle = 'rgba(224,192,80,.85)';
-        for (const sgn of [-1, 1]) {
-          ctx.beginPath();
-          ctx.moveTo(px, py + fly - 14);
-          ctx.lineTo(px + sgn * S * 1.7, py + fly - 26 - flap);
-          ctx.lineTo(px + sgn * S * 1.1, py + fly - 6);
-          ctx.closePath(); ctx.fill();
-        }
-        // 頭・角・眼
-        const hx3 = px + Math.cos(e.facing) * S * 0.9, hy3 = py + fly - 12 + Math.sin(e.facing) * S * 0.4;
-        ctx.fillStyle = '#e0c050';
-        ctx.beginPath(); ctx.arc(hx3, hy3, S * 0.5, 0, 7); ctx.fill();
-        ctx.fillStyle = '#fff8d8';
-        ctx.beginPath(); ctx.moveTo(hx3 - 4, hy3 - S * 0.4); ctx.lineTo(hx3 - 2, hy3 - S * 0.95); ctx.lineTo(hx3 + 1, hy3 - S * 0.4); ctx.fill();
-        ctx.beginPath(); ctx.moveTo(hx3 + 3, hy3 - S * 0.4); ctx.lineTo(hx3 + 6, hy3 - S * 0.9); ctx.lineTo(hx3 + 8, hy3 - S * 0.35); ctx.fill();
-        ctx.fillStyle = e.hostile ? '#ff4a4a' : '#fff';
-        ctx.beginPath(); ctx.arc(hx3 + Math.cos(e.facing) * 4, hy3 - 2, 2.2, 0, 7); ctx.fill();
-        // 天冠(調停者の光輪)
-        ctx.strokeStyle = `rgba(255,215,94,${0.5 + 0.3 * Math.sin(G.world.animT * 3)})`;
-        ctx.lineWidth = 2.5;
-        ctx.beginPath(); ctx.arc(px, py + fly - 30, S * 0.8, 0, 7); ctx.stroke();
-        break;
-      }
-      case 'horse': {
-        ctx.fillStyle = bodyCol;
-        ctx.beginPath(); ctx.ellipse(px, py - 8, S * 1.5, S * 0.8, 0, 0, 7); ctx.fill();
-        // 脚(機械)
-        ctx.strokeStyle = '#59677a'; ctx.lineWidth = 3;
-        for (const lx of [-S, -S * 0.4, S * 0.4, S]) {
-          ctx.beginPath(); ctx.moveTo(px + lx, py - 4);
-          ctx.lineTo(px + lx + Math.sin(G.world.animT * 14 + lx) * 4, py + 6); ctx.stroke();
-        }
-        // 首・頭
-        const hx2 = px + Math.cos(e.facing) * S * 1.5, hy2 = py - 16;
-        ctx.fillStyle = bodyCol;
-        ctx.beginPath(); ctx.ellipse(hx2, hy2, S * 0.5, S * 0.35, e.facing, 0, 7); ctx.fill();
-        ctx.fillStyle = '#ff4a6b';
-        ctx.beginPath(); ctx.arc(hx2, hy2, 2, 0, 7); ctx.fill();
-        // 発光ライン
-        ctx.strokeStyle = `rgba(148,236,216,${0.6 + 0.4 * Math.sin(G.world.animT * 6)})`;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(px - S, py - 10); ctx.lineTo(px + S, py - 10); ctx.stroke();
-        break;
-      }
-      default: { // blob(ゴブリン等): ぷにぷに+輪郭+2トーン
-        const sq = 1 + Math.sin(e.spawnT * 4.2) * 0.05 - (e.state === 'windup' ? 0.14 : 0) + (e.state === 'lunge' ? 0.10 : 0);
-        const baseHex = flash ? '#ffffff' : (e.def.color || '#8a5a44');
-        const bg = ctx.createRadialGradient(px - S * 0.35, py - 4 - S * 0.45, S * 0.15, px, py - 4, S * 1.15);
-        bg.addColorStop(0, flash ? '#fff' : G.Sprite.shade(baseHex, 0.28));
-        bg.addColorStop(1, flash ? '#eee' : G.Sprite.shade(baseHex, -0.22));
-        // 足(ちょこん)
-        ctx.fillStyle = G.Sprite.shade(baseHex, -0.4);
-        for (const sd of [-1, 1]) {
-          ctx.beginPath(); ctx.ellipse(px + sd * S * 0.45, py + S * 0.62, S * 0.26, S * 0.16, 0, 0, 7); ctx.fill();
-        }
-        ctx.fillStyle = bg;
-        ctx.beginPath(); ctx.ellipse(px, py - 4, S * (2 - sq), S * sq, 0, 0, 7);
-        ctx.fill();
-        ctx.lineWidth = 1.6; ctx.strokeStyle = G.Sprite.OUTLINE; ctx.stroke();
-        // ハイライト
-        ctx.fillStyle = 'rgba(255,255,255,.18)';
-        ctx.beginPath(); ctx.ellipse(px - S * 0.3, py - 4 - S * 0.4, S * 0.32, S * 0.2, -0.5, 0, 7); ctx.fill();
-        // 耳/角
-        if (e.def.horns) {
-          ctx.fillStyle = '#dfe6ee';
-          ctx.beginPath(); ctx.moveTo(px - S * 0.6, py - S); ctx.lineTo(px - S * 0.4, py - S * 1.6); ctx.lineTo(px - S * 0.2, py - S); ctx.closePath();
-          ctx.fill(); ctx.stroke();
-          ctx.beginPath(); ctx.moveTo(px + S * 0.2, py - S); ctx.lineTo(px + S * 0.4, py - S * 1.6); ctx.lineTo(px + S * 0.6, py - S); ctx.closePath();
-          ctx.fill(); ctx.stroke();
-        }
-        // 眼(発光)
-        const ex3 = Math.cos(e.facing) * 2.5, ey3 = Math.sin(e.facing) * 1.5;
-        ctx.fillStyle = e.def.eyeColor || '#ff4a4a';
-        for (const sd of [-1, 1]) {
-          ctx.beginPath(); ctx.ellipse(px + ex3 + sd * 3, py - 6 + ey3, 1.7, e.aggro ? 2.3 : 1.7, 0, 0, 7); ctx.fill();
-        }
-        ctx.fillStyle = 'rgba(255,255,255,.8)';
-        ctx.beginPath(); ctx.arc(px + ex3 - 3.5, py - 7 + ey3, 0.6, 0, 7); ctx.fill();
-        if (e.isLeader) { // 統率個体の王冠
-          ctx.fillStyle = '#ffd75e';
-          ctx.beginPath();
-          ctx.moveTo(px - 5, py - S - 3); ctx.lineTo(px - 3, py - S - 9); ctx.lineTo(px, py - S - 4);
-          ctx.lineTo(px + 3, py - S - 9); ctx.lineTo(px + 5, py - S - 3); ctx.closePath();
-          ctx.fill(); ctx.stroke();
-        }
-      }
+      ctx.restore(); return;
     }
+    ctx.save(); paintShape(ctx, e); ctx.restore();
+    if (e.isLeader) poly(ctx, [[-6, -S * 2.0], [-7, -S * 2.0 - 8], [-3, -S * 2.0 - 4], [0, -S * 2.0 - 10], [3, -S * 2.0 - 4], [7, -S * 2.0 - 8], [6, -S * 2.0]], '#ffd23e', 1.3); // 統率個体の王冠
     // 延焼・鈍足の印
-    if (e.burn) { ctx.fillStyle = 'rgba(255,140,66,.8)'; ctx.beginPath(); ctx.arc(px + G.U.rnd(-4, 4), py - S - 4, 2.5, 0, 7); ctx.fill(); }
-    if (e.slowT > 0) { ctx.fillStyle = 'rgba(94,185,255,.7)'; ctx.fillRect(px - 4, py - S - 8, 8, 2); }
-    // 弱った敵にはテイム可能マーク(黄色の🍖)
-    if (G.Pet && G.Pet.canTame(e)) {
-      const bob = Math.sin(G.world.animT * 4) * 1.5;
-      ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillText('🍖', px, py - S - 20 + bob);
-      ctx.fillStyle = '#ffd75e'; ctx.font = '9px sans-serif';
-      const cue = G.input.touchMode ? '🔍調べる で食料を渡す' : 'E: 食料を与える';
-      ctx.fillText(cue, px, py - S - 32);
-      ctx.textAlign = 'left';
-    }
-    // HPバー
-    if (e.aggro && e.hp < e.hpMax && !e.def.boss) {
-      const w = 26;
-      ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(px - w / 2, py - S - 14, w, 4);
-      ctx.fillStyle = e.def.unique ? '#c9a0ff' : '#ff6b6b';
-      ctx.fillRect(px - w / 2, py - S - 14, w * Math.max(0, e.hp / e.hpMax), 4);
-    }
+    const top = -S * 2 - 6;
+    if (e.burn) for (let i = 0; i < 3; i++) { const q = (G.world.animT * 1.6 + i / 3) % 1; ctx.fillStyle = `rgba(255,${120 + i * 40},50,${0.9 * (1 - q)})`; ctx.beginPath(); ctx.arc((i - 1) * S * 0.5, -S * 0.4 - q * S * 1.6, 3.2 * (1 - q * 0.6), 0, 7); ctx.fill(); }
+    if (e.slowT > 0) { ctx.fillStyle = 'rgba(120,205,255,.85)'; for (const x of [-5, 0, 5]) { ctx.beginPath(); ctx.moveTo(x - 2, top + 3); ctx.lineTo(x + 2, top + 3); ctx.lineTo(x, top + 8); ctx.fill(); } }
     ctx.restore();
+    // 弱った敵にはテイム可能マーク(黄色の🍖)
+    if (G.Pet && G.Pet.canTame(e)) G.Labels.add(ctx, px, py + top - 8, { text: '🍖 ' + (G.input.touchMode ? '🔍調べる で食料を渡す' : 'E: 食料を与える'), color: '#ffe07a', pri: 75 });
+    // HPバー
+    if (e.aggro && e.hp < e.hpMax && !e.def.boss) G.Labels.add(ctx, px, py + top - 1, { bar: e.hp / e.hpMax, w: 26, h: 5, color: e.def.unique ? '#c9a0ff' : '#ff6b5e', pri: 95 });
   };
 
   // データファイルから新AIアーキタイプを追加できるように公開
   return {
+    paintShape,
     create, spawnPoisonPool, AIS, bossStart,
     helpers: { pickTarget, seek, effSpeed, contact, startLunge, chaseAndLunge, idleWander },
   };

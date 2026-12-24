@@ -40,13 +40,13 @@
       npcs: [
         { id: 'mireille', x: 5, y: 7 },
         { id: 'alba_shop', x: 18, y: 7 },
-        { id: 'alba_inn', x: 5, y: 10 },
+        { id: 'alba_inn', x: 8, y: 13 },
         { id: 'alba_elder', x: 10, y: 3 },
       ],
       props: [
         { type: 'board', x: 14, y: 7 },
         { type: 'sign', x: 21, y: 9, text: '東: アルバ平原 — 初心者はまずぷるぷる狩りから' },
-        { type: 'rest', x: 18, y: 12 }, // 泉の隣に焚き火(無料で全回復)
+        { type: 'rest', x: 15, y: 12 }, // 泉の隣に焚き火(無料で全回復)
       ],
       exits: [{ x: 23, y: 7, w: 1, h: 3, to: 'alba_field', tx: 1, ty: 13 }],
     };
@@ -164,8 +164,8 @@
       npcs: [
         { id: 'rozzo', x: 5, y: 7 },
         { id: 'doma_smith', x: 18, y: 7 },
-        { id: 'brenzal_inn', x: 5, y: 10 },
-        { id: 'brenzal_mage', x: 18, y: 10 },
+        { id: 'brenzal_inn', x: 8, y: 13 },
+        { id: 'brenzal_mage', x: 16, y: 13 },
       ],
       props: [
         { type: 'board', x: 14, y: 7 },
@@ -317,7 +317,7 @@
       npcs: [
         { id: 'theo_scholar', x: 5, y: 7 },
         { id: 'gante_shop', x: 18, y: 7 },
-        { id: 'terce_inn', x: 5, y: 10 },
+        { id: 'terce_inn', x: 8, y: 13 },
       ],
       props: [
         { type: 'board', x: 14, y: 7 },

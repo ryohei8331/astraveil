@@ -147,10 +147,13 @@ G.ui = (() => {
         if (pr) { px = pr.x; py = pr.y; }
       }
       const a = Math.min(0.94, G.world.S.inkT * 0.5 + 0.3);
-      const grad = ctx.createRadialGradient(px, py, 60, px, py, 190);
-      grad.addColorStop(0, 'rgba(2,4,10,0)');
-      grad.addColorStop(1, `rgba(2,4,10,${a})`);
-      ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+      ctx.save(); ctx.translate(px, py); ctx.globalAlpha = a;
+      ctx.fillStyle = G.Sprite.memoGrad('ink', () => {
+        const grad = ctx.createRadialGradient(0, 0, 60, 0, 0, 190);
+        grad.addColorStop(0, 'rgba(2,4,10,0)'); grad.addColorStop(1, 'rgba(2,4,10,1)');
+        return grad;
+      });
+      ctx.fillRect(-px, -py, w, h); ctx.restore();
     }
     ctx.font = '11px "Hiragino Kaku Gothic ProN", sans-serif';
 
@@ -199,10 +202,12 @@ G.ui = (() => {
     ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(bx, 12, bw, 14);
     ctx.fillStyle = 'rgba(255,150,120,.55)';
     ctx.fillRect(bx, 12, bw * G.U.clamp(S.lagHp / p.hpMax, 0, 1), 14);
-    const hpg = ctx.createLinearGradient(bx, 12, bx, 26);
     const hpc = p.hp / p.hpMax < 0.25 ? ['#ff7a6a', '#c03030'] : ['#f08080', '#c04040'];
-    hpg.addColorStop(0, hpc[0]); hpg.addColorStop(1, hpc[1]);
-    ctx.fillStyle = hpg;
+    ctx.fillStyle = G.Sprite.memoGrad('hp' + hpc[0], () => {
+      const hpg = ctx.createLinearGradient(0, 12, 0, 26);
+      hpg.addColorStop(0, hpc[0]); hpg.addColorStop(1, hpc[1]);
+      return hpg;
+    });
     const hpw = bw * G.U.clamp(p.hp / p.hpMax, 0, 1);
     ctx.fillRect(bx, 12, hpw, 14);
     ctx.fillStyle = 'rgba(255,255,255,.32)'; ctx.fillRect(bx, 12, hpw, 3); // つや
@@ -379,9 +384,9 @@ G.ui = (() => {
         const inRange = G.U.dist(p.x, p.y, e.x, e.y) <= 66;
         let mx, my, ms = 1;
         if (G.R3D && G.R3D.active()) {
-          const pr = G.R3D.project(e.x, e.y);
-          if (pr) { mx = pr.x; my = pr.y - 52 * Math.min(pr.scale * 1.3, 3.2); ms = Math.min(pr.scale, 2); }
-        } else { mx = e.x - G.cam.x; my = e.y - G.cam.y - 48; }
+          const pr = G.Labels.headOf(e); // 名札と同じ基準で頭上に置く
+          if (pr) { mx = pr.x; my = pr.y; ms = pr.s; }
+        } else { const pr = G.Labels.headOf(e); mx = pr.x; my = pr.y; }
         if (mx !== undefined) {
           const bob = Math.sin(Date.now() / 180) * 4;
           ctx.fillStyle = inRange ? '#ffd75e' : 'rgba(255,215,94,.55)';
@@ -470,10 +475,12 @@ G.ui = (() => {
     if (G.input.touchMode && G.game.mode === 'play') drawTouch(ctx, w, h);
 
     // ビネット(画面端をそっと締める)
-    const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.42, w / 2, h / 2, Math.max(w, h) * 0.75);
-    vg.addColorStop(0, 'rgba(0,0,0,0)');
-    vg.addColorStop(1, 'rgba(4,8,18,.32)');
-    ctx.fillStyle = vg; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = G.Sprite.memoGrad(`vig${w}x${h}`, () => {
+      const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.42, w / 2, h / 2, Math.max(w, h) * 0.75);
+      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(4,8,18,.32)');
+      return vg;
+    });
+    ctx.fillRect(0, 0, w, h);
     // 画面フラッシュ(クリティカル・落雷)
     const fl = G.fx.flashInfo;
     if (fl.a > 0) {
@@ -573,12 +580,14 @@ G.ui = (() => {
       ctx.fillStyle = 'rgba(0,0,0,.35)';
       ctx.beginPath(); ctx.arc(b.x + 2, b.y + 3, b.r, 0, 7); ctx.fill();
       // 本体(グラデーション)
-      const grad = ctx.createRadialGradient(b.x - b.r * 0.35, b.y - b.r * 0.4, 1, b.x, b.y, b.r);
       const bright = pressed ? 1.2 : 1;
-      grad.addColorStop(0, shadeCol(c.fill, 0.32 * bright));
-      grad.addColorStop(1, shadeCol(c.fill, -0.10 / bright));
-      ctx.fillStyle = grad;
-      ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill();
+      ctx.save(); ctx.translate(b.x, b.y);
+      ctx.fillStyle = G.Sprite.memoGrad(`btn${c.fill}${b.r}_${bright}`, () => {
+        const grad = ctx.createRadialGradient(-b.r * 0.35, -b.r * 0.4, 1, 0, 0, b.r);
+        grad.addColorStop(0, shadeCol(c.fill, 0.32 * bright)); grad.addColorStop(1, shadeCol(c.fill, -0.10 / bright));
+        return grad;
+      });
+      ctx.beginPath(); ctx.arc(0, 0, b.r, 0, 7); ctx.fill(); ctx.restore();
       // 外周ハイライト
       ctx.strokeStyle = pressed ? '#ffffff' : c.ring; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.stroke();

@@ -84,7 +84,7 @@ G.Pet = (() => {
   const makePetEntity = (spec, x, y) => {
     const def = G.DATA.enemies[spec.defId] || { name: '?', color: '#8a8a8a', shape: 'blob', r: 10 };
     return {
-      kind: 'pet', spec, x, y, r: def.r || 10, hp: spec.hp, hpMax: spec.hpMax,
+      kind: 'pet', defId: spec.defId, spec, x, y, r: def.r || 10, hp: spec.hp, hpMax: spec.hpMax,
       atk: spec.atk, dead: false, t: 0, atkCd: 0, facing: 0, target: null, respawnT: 0,
       def, // 敵の描画コードに流用するため
       update(dt) {
@@ -142,29 +142,18 @@ G.Pet = (() => {
         if (this.hp <= 0) return; // ダウン中は非表示
         const px = this.x - cam.x, py = this.y - cam.y;
         ctx.save();
-        // 味方マーカー(緑の首輪)
-        ctx.fillStyle = 'rgba(0,0,0,.28)';
-        ctx.beginPath(); ctx.ellipse(px, py + this.r * 0.7, this.r * 0.9, this.r * 0.35, 0, 0, 7); ctx.fill();
-        // 敵の描画を流用(小さく)
-        ctx.translate(px, py); ctx.scale(0.75, 0.75); ctx.translate(-px, -py);
-        // 簡易ブロブ
-        const col = this.def.color || '#8ac0e0';
-        ctx.fillStyle = col;
-        ctx.beginPath(); ctx.arc(px, py - 4, this.r, 0, 7); ctx.fill();
-        ctx.fillStyle = this.def.eyeColor || '#333';
-        for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(px + s * 3, py - 6, 1.6, 0, 7); ctx.fill(); }
-        // 首輪
-        ctx.strokeStyle = '#7ee0a3'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(px, py + 2, this.r * 0.7, 0.4, Math.PI - 0.4); ctx.stroke();
+        // 味方の印: 足元の緑の輪
+        ctx.fillStyle = 'rgba(8,6,16,.28)';
+        ctx.beginPath(); ctx.ellipse(px, py + this.r * 0.52, this.r * 0.9, this.r * 0.32, 0, 0, 7); ctx.fill();
+        ctx.strokeStyle = 'rgba(126,234,166,.75)'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.ellipse(px, py + this.r * 0.52, this.r * 1.05, this.r * 0.4, 0, 0, 7); ctx.stroke();
+        // 野生の時と同じ姿で、ひと回り小さく
+        ctx.translate(px, py); ctx.scale(0.78, 0.78);
+        G.Enemy.paintShape(ctx, this);
         ctx.restore();
         // 名前+HP
-        ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
-        ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillText(this.spec.nick, px, py - this.r * 2 - 3);
-        ctx.fillStyle = '#7ee0a3'; ctx.fillText(this.spec.nick, px, py - this.r * 2 - 4);
-        const w = 22;
-        ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(px - w / 2, py - this.r * 2 + 2, w, 2.5);
-        ctx.fillStyle = '#7ee0a3'; ctx.fillRect(px - w / 2, py - this.r * 2 + 2, w * this.hp / this.hpMax, 2.5);
-        ctx.textAlign = 'left';
+        G.Labels.add(ctx, px, py - this.r * 1.7 - 8, { text: this.spec.nick, color: '#9cf0bc', size: 10, pri: 40 });
+        G.Labels.add(ctx, px, py - this.r * 1.7 - 5, { bar: this.hp / this.hpMax, w: 22, h: 3, color: '#7ee0a3', pri: 41 });
       },
     };
   };
