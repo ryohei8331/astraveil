@@ -508,19 +508,18 @@ G.ui = (() => {
           ctx.lineTo(mx, my + bob);
           ctx.closePath(); ctx.fill();
           ctx.strokeStyle = 'rgba(20,16,24,.6)'; ctx.lineWidth = 1.5; ctx.stroke();
-          if (inRange) { // 押せるボタンとして描く(揺らさない)。見た目より広く反応する
+          if (inRange) { // 押せるボタンとして描く(揺らさない)。見た目と反応する範囲は同じ
             const verb = ['npc', 'fake'].includes(e.kind) ? '話す' : '調べる';
             const text = G.input.touchMode ? verb : `E: ${verb}`;
             ctx.font = 'bold 14px "Hiragino Kaku Gothic ProN", sans-serif'; ctx.textAlign = 'center';
-            const pw = ctx.measureText(text).width + 32, ph = 30;
+            const pw = Math.max(64, ctx.measureText(text).width + 32), ph = G.input.touchMode ? 40 : 30;
             const cx = G.U.clamp(mx, pw / 2 + 6, w - pw / 2 - 6), cy = Math.max(ph / 2 + 6, my - 10 * ms - 9 - ph / 2);
             ctx.fillStyle = 'rgba(52,38,12,.92)';
             ctx.beginPath(); ctx.roundRect(cx - pw / 2, cy - ph / 2, pw, ph, ph / 2); ctx.fill();
             ctx.strokeStyle = '#ffd75e'; ctx.lineWidth = 2; ctx.stroke();
             ctx.fillStyle = '#ffe9a8'; ctx.fillText(text, cx, cy + 5);
             ctx.textAlign = 'left';
-            const tw = Math.max(pw, 64), th = 46;
-            addClick(cx - tw / 2, cy - th / 2, tw, th, () => G.game.interactWith(e));
+            addClick(cx - pw / 2, cy - ph / 2, pw, ph, () => G.game.interactWith(e));
             // 相手の体(足元から印まで)。タップの判定に使う
             S.prompt = { e, x: mx, half: 22 * ms, top: cy, bottom: fy + 16 * ms };
           }

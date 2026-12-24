@@ -74,6 +74,8 @@ const boot = (store, o = {}) => {
     chars: () => [...store.map.keys()].filter(k => k.startsWith(PRE + 'char_')).map(k => ({ k, d: JSON.parse(store.map.get(k)) })),
     char: name => g.chars().filter(c => c.d.player.name === name),
     slot: i => JSON.parse(store.map.get(PRE + i) || 'null'),
+    // システム画面でスロットの行を押し、開いた札のボタンを押す(実際の操作どおり)
+    slotTap: (i, load) => { g.wait(0.5); const t = texts.find(t => t.s.startsWith(`${i + 1}  `)); if (!t) return false; tap(t.x + 6, t.y - 4); return load ? tapText('読み込む') : tapText('ここに保存') || tapText('上書き保存'); },
     system: () => { while (G.game.mode !== 'play') G.game.popMode(G.game.mode); G.menus.openTab('system'); frames(2); },
     start: name => { G.game.newGame(name); G.game.timers.length = 0; G.player.tutorDone = true; frames(3); talkOut(); return G.player; },
     hide: () => { w.document.hidden = true; doc.fire('visibilitychange', {}); w.document.hidden = false; },
@@ -91,10 +93,10 @@ const oldSave = (name, tweak) => {
 section('スロットをロードしても、遊んでいた別のキャラは消えない', () => {
   for (const slot of [0, 1, 2]) {
     const s = disk(); let g = boot(s);
-    g.start('アオイ').stella = 111; g.system(); g.tapText('保存', slot);
+    g.start('アオイ').stella = 111; g.system(); g.slotTap(slot);
     g.G.player.stella = 222; g.G.game.modeStack = ['play']; g.wait(30);
     g = boot(s); g.start('ベニ').stella = 777; g.wait(30);
-    g.system(); g.tapText('ロード', g.texts.filter(t => t.s === 'ロード').length - 1); g.talkOut(); g.tapText('この時点に戻す') || g.tapText('読み込む');
+    g.system(); g.slotTap(slot, true); g.talkOut(); g.tapText('この時点に戻す') || g.tapText('読み込む');
     ok(g.G.player.name === 'アオイ' && g.G.player.stella === 111 && g.G.game.mode === 'play', `スロット${slot + 1}: 保存した時点のアオイで再開する`);
     const before = s.map.get(PRE + slot);
     g.G.player.stella = 333; g.wait(30);
@@ -128,18 +130,18 @@ section('スロットに取り残された続きを起動時に戻す', () => {
 });
 
 section('スロットの上書きは確認してから', () => {
-  const s = disk(), g = boot(s); g.start('アオイ').stella = 1; g.system(); g.tapText('保存', 0);
+  const s = disk(), g = boot(s); g.start('アオイ').stella = 1; g.system(); g.slotTap(0);
   ok(g.slot(0) && g.slot(0).player.stella === 1, '空きスロットにはすぐ保存できる');
-  g.G.player.stella = 2; g.tapText('保存', 0); g.talkOut(); g.tapText('やめる'); ok(g.slot(0).player.stella === 1, 'やめると控えは変わらない');
-  g.tapText('保存', 0); g.talkOut(); g.tapText('上書きする'); ok(g.slot(0).player.stella === 2, '選べば上書きされる');
+  g.G.player.stella = 2; g.system(); g.slotTap(0); g.talkOut(); g.tapText('やめる'); ok(g.slot(0).player.stella === 1, 'やめると控えは変わらない');
+  g.system(); g.slotTap(0); g.talkOut(); g.tapText('上書きする'); ok(g.slot(0).player.stella === 2, '選べば上書きされる');
 });
 
 section('空き容量がないとき', () => {
-  const s = disk(); let g = boot(s); g.start('アオイ'); g.system(); g.tapText('保存', 0);
+  const s = disk(); let g = boot(s); g.start('アオイ'); g.system(); g.slotTap(0);
   g = boot(s); g.start('ベニ'); g.wait(30); s.full = true; const before = JSON.stringify([...s.map]);
-  g.system(); g.tapText('保存', 1); g.frames(5);
+  g.system(); g.slotTap(1); g.frames(5);
   ok(!g.find('に保存した') && g.G.game.mode === 'dialog', '手動保存の失敗を成功と言わない'); g.talkOut();
-  g.system(); g.tapText('ロード'); g.talkOut(); g.tapText('この時点に戻す') || g.tapText('読み込む');
+  g.system(); g.slotTap(0, true); g.talkOut(); g.tapText('この時点に戻す') || g.tapText('読み込む');
   ok(g.G.player.name === 'ベニ' && JSON.stringify([...s.map]) === before, 'いまのキャラを保存できないなら切り替えない');
 });
 
@@ -241,8 +243,8 @@ section('相手や「話す」を直接タップして話せる', () => {
 });
 
 section('音の設定と復帰', () => {
-  const s = disk(); let g = boot(s); g.start('アオイ'); g.system(); g.tapText('音: ON'); ok(!g.G.audio.enabled, '消音できる');
-  g = boot(s); ok(!g.G.audio.enabled, '開き直しても消音のまま'); g.start('アオイ'); g.system(); g.tapText('音: OFF'); g.st.audio.state = 'interrupted'; g.st.audio.resumes = 0; g.tap(200, 5); ok(g.st.audio.resumes > 0, '着信などで止まった音が、触れば戻る');
+  const s = disk(); let g = boot(s); g.start('アオイ'); g.system(); g.tapText('設定'); g.tapText('音: ON'); ok(!g.G.audio.enabled, '消音できる');
+  g = boot(s); ok(!g.G.audio.enabled, '開き直しても消音のまま'); g.start('アオイ'); g.system(); g.tapText('設定'); g.tapText('音: OFF'); g.st.audio.state = 'interrupted'; g.st.audio.resumes = 0; g.tap(200, 5); ok(g.st.audio.resumes > 0, '着信などで止まった音が、触れば戻る');
 });
 
 console.log(fails ? `\n失敗 ${fails}件` : '\nすべて成功');

@@ -158,7 +158,7 @@ const arrivals = {};
 const arrive = (z, x, y, from) => { (arrivals[z] = arrivals[z] || []).push([+x, +y, from]); };
 for (const [id, z] of Object.entries(G.DATA.zones)) for (const e of [...(z.exits || []), ...(z.props || []).filter(p => p.type === 'portal')]) arrive(e.to, e.tx, e.ty, id);
 const srcOf = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const mapTowns = [...srcOf('js/game/menus.js').matchAll(/(\w+): \{ x: [\d.]+, y: [\d.]+, town: \[(\d+), (\d+)\]/g)];
+const mapTowns = [...srcOf('js/game/menus.js').matchAll(/(\w+): \{ x: [\d.]+, y: [\d.]+, tx: [\d.]+, ty: [\d.]+, town: \[(\d+), (\d+)\]/g)];
 ok(mapTowns.length >= 5, `地図の移動先を読み取れる(${mapTowns.length}か所)`);
 for (const [, z, x, y] of mapTowns) arrive(z, x, y, '地図');
 for (const f of fs.readdirSync(path.join(ROOT, 'js/data'))) for (const [, z, x, y] of srcOf('js/data/' + f).matchAll(/changeZone\('(\w+)', (\d+), (\d+)\)/g)) arrive(z, x, y, 'イベント');
