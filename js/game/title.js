@@ -151,7 +151,7 @@ G.title = (() => {
     }
     if (S.step === 'chars') {
       const roster = G.save.roster();
-      const cols = w >= 700 ? 2 : 1, cardW = Math.min(cols === 2 ? 760 : 560, w - si.left - si.right - 24), cx = w / 2 - cardW / 2;
+      const cols = w >= 700 && roster.length > 1 ? 2 : 1, cardW = Math.min(cols === 2 ? 760 : 560, w - si.left - si.right - 24), cx = w / 2 - cardW / 2;
       const wide = cardW >= 520, listY = topY + 62, listEnd = wide ? footY - 6 : footY - 50; // 狭い画面では読み込みボタンを1段上へ
       const cardH = 62, per = cols * Math.max(1, Math.floor((listEnd - listY) / (cardH + 6)));
       const pages = Math.max(1, Math.ceil(roster.length / per));
