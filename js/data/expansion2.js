@@ -58,9 +58,11 @@
     stages: [{ text: '窮地でSOSを発信し、仲間の救援を受ける', on: 'sos', check: () => true }],
     rewards: { stella: 1500, exp: 120, items: [['potion_m', 2]] },
   });
+  // 発掘地点は一度きりなので、受注前に掘った分も数える
+  const dugTwo = () => ['dig_nm1', 'dig_nm2', 'dig_omega'].filter(f => G.quests.flags[f]).length >= 2;
   qdef('cq_shoken', {
     name: '書見依頼: 大地の記録', clan: '書見のロータス',
-    stages: [{ text: '発掘地点を2箇所掘り起こす', on: 'dig', check: (d, a) => { a.n = (a.n || 0) + 1; return a.n >= 2; } }],
+    stages: [{ text: '発掘地点を2箇所掘り起こす', on: 'dig', check: dugTwo, met: dugTwo, metText: 'おや、もう2箇所も掘ってきたのか。記録はたしかに受け取った。' }],
     rewards: { stella: 1500, exp: 150, items: [['mana_s', 2]] },
   });
   qdef('cq_arca', {
