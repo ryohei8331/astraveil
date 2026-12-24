@@ -6,6 +6,7 @@ let rs = 7;
 const seed = n => { rs = n; };
 Math.random = () => { rs |= 0; rs = rs + 0x6D2B79F5 | 0; let t = Math.imul(rs ^ rs >>> 15, 1 | rs); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const noop = () => { };
+{ const t0 = performance.now(); performance.now = () => t0; } // 読み込みにかかった時間で結果が変わらないように
 const drawn = []; let capture = false;
 const broken = new Set(); // 画面に出てしまった壊れた文字(NaNなど)
 const ctxProxy = new Proxy({}, {
