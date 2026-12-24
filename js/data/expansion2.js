@@ -100,7 +100,7 @@
   };
   E['kagami'] = {
     id: 'kagami', name: '無貌のカガミ', title: '七凶星', ai: 'mirror', shape: 'mirror', color: '#8a94b8',
-    hp: 1600, atk: 26, def: 14, speed: 130, r: 11, exp: 5000, stella: 77777, sight: 400,
+    hp: 4500, atk: 26, def: 14, speed: 130, r: 11, exp: 5000, stella: 77777, sight: 400,
     boss: true, unique: true, deathFlag: 'kagami_slain',
     drops: [{ item: 'kagami_shard', p: 1 }],
   };
@@ -132,7 +132,8 @@
     },
     run: d => {
       G.game.defer(3.0, () => {
-        if (G.game.mode !== 'play' || !G.world.zone.town) return;
+        // 待っている間に街を出た/すでに居るなら重ねない
+        if (G.game.mode !== 'play' || G.world.zoneId !== d.zone || G.world.entities.some(e => e.doppel && !e.dead)) return;
         const p = G.player;
         const pos = G.world.reachablePos(3, 7);
         G.world.add({
@@ -166,8 +167,8 @@
           },
         });
         G.ui.chat(`[SYSTEM] 警告: 重複したプレイヤーIDを検出しました…… 対象: ${p.name}`);
-      });
         G.ui.toast(`近くに「${p.name}」と同じ名前の人がいる……`);
+      });
     },
   });
 
@@ -191,7 +192,7 @@
     if (e.rollT <= 0) {
       e.rollT = 10;
       const past = e.hpLog[Math.max(0, e.hpLog.length - 16)];
-      if (past !== undefined && past - e.hp < e.hpMax * 0.14) {
+      if (past !== undefined && past - e.hp < 420) { // 8秒でこれ以上削れば巻き戻せない(最大HPには比例させない)
         if (past > e.hp) {
           e.hp = past;
           G.fx.float(e.x, e.y - 40, 'ロールバック実行', { color: '#94ecd8', size: 13 });
@@ -247,7 +248,7 @@
   };
   E['archive'] = {
     id: 'archive', name: '終末のアーカイヴ', title: '七凶星', ai: 'archivist', shape: 'lich', color: '#2c4048', eyeColor: '#94ecd8',
-    hp: 3000, atk: 30, def: 20, speed: 70, r: 15, exp: 8000, stella: 99999, sight: 400,
+    hp: 6000, atk: 30, def: 20, speed: 70, r: 15, exp: 8000, stella: 99999, sight: 400,
     boss: true, unique: true, noKnockback: true, deathFlag: 'archive_slain',
     drops: [{ item: 'admin_key', p: 1 }, { item: 'starsteel_scrap', p: 1, qty: 9 }],
   };

@@ -86,7 +86,7 @@
   def('alba_shop', {
     name: '雑貨屋 バルド', look: { body: '#5c6a3a', hair: '#3a2c22' }, emblem: '🛒',
     onTalk(npc) { G.menus.openShop(npc.def); },
-    shop: ['bread', 'meat_skewer', 'ration', 'potion_s', 'antidote', 'shovel', 'wooden_sword', 'leather_armor', 'scroll_tensen', 'tome_aqua'],
+    shop: ['bread', 'meat_skewer', 'ration', 'potion_s', 'antidote', 'shovel', 'wooden_sword', 'iron_sword', 'leather_armor', 'scroll_tensen', 'tome_aqua'],
   });
   def('alba_inn', inn('宿屋の女将 モナ', 30, { body: '#7a5c3a', hair: '#6e5540' }));
   def('alba_elder', {

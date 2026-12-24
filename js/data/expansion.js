@@ -243,7 +243,7 @@
   const edef = (id, o) => { E[id] = { id, ...o }; };
   edef('sordrake', {
     name: '天冠のソルドレイク', title: '七凶星', ai: 'dragon', shape: 'dragon', color: '#c8a832', eyeColor: '#fff',
-    hp: 2600, atk: 34, def: 22, speed: 95, r: 20, exp: 5000, stella: 66666, sight: 400,
+    hp: 5000, atk: 34, def: 22, speed: 95, r: 20, exp: 5000, stella: 66666, sight: 400,
     boss: true, unique: true, noKnockback: true, deathFlag: 'dragon_pact', resist: ['fire'],
     drops: [{ item: 'dragon_scale', p: 1, qty: 4 }, { item: 'dragon_crown_shard', p: 1 }],
   });
@@ -260,7 +260,7 @@
   });
   edef('cantabile', {
     name: '詠奏のカンタービレ', title: '七凶星', ai: 'maestro', shape: 'lich', color: '#6a4a8a', eyeColor: '#c9a0ff',
-    hp: 1800, atk: 28, def: 14, speed: 90, r: 13, exp: 5000, stella: 44444, sight: 400,
+    hp: 5000, atk: 28, def: 14, speed: 90, r: 13, exp: 5000, stella: 44444, sight: 400,
     boss: true, unique: true, deathFlag: 'attunement',
     drops: [{ item: 'score_fragment', p: 1, qty: 3 }, { item: 'metronome_heart', p: 1 }],
   });
