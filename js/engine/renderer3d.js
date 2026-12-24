@@ -789,14 +789,26 @@ void main(){
       mat('water', M.WATER);
       quad(over, P4.map(([i, j]) => [i * T, WY, j * T]), d4.map(d => mix(wA, wB, smooth(G.U.clamp((d - 0.35) * 1.6, 0, 1)))), 1, [0, 1, 0], d4.map((d, k) => s4[k] ? 0.55 : 0.70 + d * 0.22), 0);
       // 岸: 草の縁から水底への土手と、寄せる泡
-      const bank = (i0, j0, i1, j1, nx, nz) => {
-        mat(zn.biome === 'beach' ? 'sand' : 'dirt');
-        const c = zn.biome === 'beach' ? sandC : mix(pB, [0.35, 0.27, 0.2], 0.4), o2 = 5;
-        quad(solid, [[i0 * T + nx * o2, -10, j0 * T + nz * o2], [i1 * T + nx * o2, -10, j1 * T + nz * o2], [i1 * T, cornerH(i1, j1), j1 * T], [i0 * T, cornerH(i0, j0), j0 * T]], c, [0.5, 0.5, 0.95, 0.95], [nx, 0.7, nz]);
-        mat(null, M.FOAM);
-        quad(over, [[i0 * T + nx * 2, WY + 0.7, j0 * T + nz * 2], [i1 * T + nx * 2, WY + 0.7, j1 * T + nz * 2], [i1 * T + nx * 10, WY + 0.7, j1 * T + nz * 10], [i0 * T + nx * 10, WY + 0.7, j0 * T + nz * 10]], [0.92, 0.97, 1], 1, [0, 1, 0], [0.75, 0.75, 0.05, 0.05], 0);
-      };
       const land = (i, j) => { const c = at(i, j); return c !== null && !isWat(c) && c !== '_' && c !== ' ' && !(c === '#' && rampart); };
+      const bank = (i0, j0, i1, j1, nx, nz) => { // 岸の線は不揃いに揺らし、入り江の角は丸める
+        const beach = zn.biome === 'beach', ax = i1 - i0, az = j1 - j0, lc = at(tx - nx, ty - nz), sd = beach || lc === 's', pt = lc === '=';
+        const c = beach ? sandC : mix(pB, [0.35, 0.27, 0.2], 0.4), lipC = sd ? () => sandC : pt ? pathCol : groundCol, lc0 = lipC(i0, j0), lc1 = lipC(i1, j1);
+        const end = q => land(tx + ax * q, ty + az * q) ? 1 : land(tx + ax * q - nx, ty + az * q - nz) ? 0 : -1, e0 = end(-1), e1 = end(1), N = 4;
+        const at2 = t => { // [x, 高さ, z, 張り出し]
+          let o = 1 + vnoise((i0 + ax * t) * 1.7, (j0 + az * t) * 1.7, 55) * 7;
+          for (const [e, d] of [[e0, t], [e1, 1 - t]]) { if (e < 0) o *= smooth(Math.min(1, d * 2)); else if (e > 0 && d < 0.5) o += 9 * (1 - 2 * d) * (1 - 2 * d); }
+          return [(i0 + ax * t) * T, hMid(i0 + ax * t, j0 + az * t), (j0 + az * t) * T, o];
+        };
+        for (let k = 0; k < N; k++) {
+          const A = at2(k / N), B = at2((k + 1) / N), P = (V, o, y) => [V[0] + nx * o, y, V[2] + nz * o], cA = mix(lc0, lc1, k / N), cB = mix(lc0, lc1, (k + 1) / N);
+          mat(sd ? 'sand' : pt ? look.p[0] : look.g[0]);
+          quad(flat, [[A[0], A[1], A[2]], [B[0], B[1], B[2]], P(B, B[3], B[1] - 0.6), P(A, A[3], A[1] - 0.6)], [cA, cB, cB, cA], [1, 1, 0.94, 0.94], [[0, 1, 0], [0, 1, 0], [nx * 0.5, 1, nz * 0.5], [nx * 0.5, 1, nz * 0.5]], 1, 0);
+          mat(beach ? 'sand' : 'dirt');
+          quad(solid, [P(A, A[3] + 5, -10), P(B, B[3] + 5, -10), P(B, B[3], B[1] - 0.6), P(A, A[3], A[1] - 0.6)], c, [0.5, 0.5, 0.95, 0.95], [nx, 0.7, nz]);
+          mat(null, M.FOAM);
+          quad(over, [P(A, A[3] + 2, WY + 0.7), P(B, B[3] + 2, WY + 0.7), P(B, B[3] + 10, WY + 0.7), P(A, A[3] + 10, WY + 0.7)], [0.92, 0.97, 1], 1, [0, 1, 0], [0.75, 0.75, 0.05, 0.05], 0);
+        }
+      };
       if (land(tx, ty - 1)) bank(tx, ty, tx + 1, ty, 0, 1);
       if (land(tx, ty + 1)) bank(tx, ty + 1, tx + 1, ty + 1, 0, -1);
       if (land(tx - 1, ty)) bank(tx, ty, tx, ty + 1, 1, 0);
