@@ -12,6 +12,9 @@ Math.random = () => {
   return __seed / 0x7fffffff;
 };
 
+// ---- 時計も固定(読み込みにかかった実時間で最初のフレーム数が変わり、まれに失敗していた) ----
+{ const t0 = performance.now(); performance.now = () => t0; }
+
 // ---- ブラウザAPIスタブ ----
 const noop = () => { };
 const ctxProxy = new Proxy({}, {
@@ -64,7 +67,9 @@ const ok = (cond, label) => {
 // main.jsのループは起動時のperformance.now()を基準にするため、同じ起点から刻む
 // (0起点だと起動ジッター分のフレームが食われ、実行ごとに挙動がズレる)
 let simT = performance.now();
-const frames = n => { for (let i = 0; i < n; i++) { simT += 16.7; rafCb(simT); } };
+// 棒立ちで待つ間に通りすがりの敵に倒されると以降が全部失敗するので、待ち時間中はHPを保つ
+const stay = () => { const p = G.player; if (p && !p.dead) p.hp = p.hpMax; };
+const frames = n => { for (let i = 0; i < n; i++) { stay(); simT += 16.7; rafCb(simT); } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const findEnt = pred => G.world.entities.find(pred);
 
