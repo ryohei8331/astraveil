@@ -123,5 +123,6 @@ at('竜後', () => { G.quests.flags.dragon_pact = true; }); at('ヤン後', () =
 at('調律後', () => { G.quests.flags.attunement = true; }); at('カガミ後', () => { G.quests.flags.kagami_slain = true; }); at('完結', () => { G.quests.flags.archive_slain = true; });
 ok(new Set(seen).size === seen.length, '進むたびに目的が更新される');
 
+ok(G.game.errorCount === 0, `ゲームループ内の例外なし(${G.game.errorCount}件)`);
 console.log(fails ? `\n❌ 失敗 ${fails}件` : '\n✅ 全テスト合格');
 process.exit(fails ? 1 : 0);

@@ -34,6 +34,16 @@ G.game = {
   fade: 0, fadeDir: 0, pendingZone: null,
   autosaveT: 0,
 
+  // 例外の記録: 1フレームの失敗でゲーム全体を止めず、同じ内容は一度だけログに出す
+  errorCount: 0, errorSeen: new Set(),
+  reportError(e) {
+    this.errorCount++;
+    const key = String((e && e.message) || e);
+    if (this.errorSeen.has(key)) return;
+    this.errorSeen.add(key);
+    console.error(e);
+  },
+
   // シミュレーション時刻ベースの遅延実行(実時間setTimeoutはレースの温床なので使わない)
   timers: [],
   defer(sec, fn) { this.timers.push({ t: sec, fn }); },
@@ -41,7 +51,7 @@ G.game = {
     for (let i = this.timers.length - 1; i >= 0; i--) {
       const tm = this.timers[i];
       tm.t -= dt;
-      if (tm.t <= 0) { this.timers.splice(i, 1); try { tm.fn(); } catch (e) { console.error(e); } }
+      if (tm.t <= 0) { this.timers.splice(i, 1); try { tm.fn(); } catch (e) { this.reportError(e); } }
     }
   },
 
@@ -313,11 +323,21 @@ G.game = {
   // 自動品質デグレード: 平均フレームが重い→段階的に機能を落とす
   let ftAvg = 16.7, degStage = 0, degCooldown = 3;
   const loop = now => {
+    requestAnimationFrame(loop); // 先に次のフレームを予約する(途中で何が起きてもループは続く)
     const raw = (now - last) / 1000;
     acc += Math.min(0.25, raw); last = now;
     ftAvg = ftAvg * 0.92 + raw * 1000 * 0.08;
-    while (acc >= STEP) { update(STEP); acc -= STEP; G.input.endFrame(); }
-    render();
+    while (acc >= STEP) {
+      acc -= STEP;
+      try { update(STEP); } catch (e) { G.game.reportError(e); }
+      G.input.endFrame();
+    }
+    try { render(); } catch (e) {
+      G.game.reportError(e);
+      // 途中で止まった描画の状態(透明度・合成方法)を次のフレームに残さない
+      for (let i = 0; i < 16; i++) ctx.restore();
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.textAlign = 'left';
+    }
     // auto品質: 平均FPS<28で1段階ずつ落とす(3秒クールダウン)
     if (G.settings.quality === 'auto' && G.R3D && G.R3D.ok && G.game.mode === 'play') {
       degCooldown -= raw;
@@ -329,7 +349,6 @@ G.game = {
         G.settings.save(); if (G.R3D) G.R3D.invalidate();
       }
     }
-    requestAnimationFrame(loop);
   };
   G.game.fpsInfo = () => ({ avgMs: ftAvg, fps: 1000 / ftAvg, deg: degStage });
   requestAnimationFrame(loop);
