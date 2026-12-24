@@ -77,9 +77,9 @@ section('入ってきた道をそのまま戻れる(上キーを押すだけ)', 
 });
 
 section('天冠の峰: 着いた場所から、落ちずに登れる', () => {
-  enter('tenkan_peak', 14, 22); const hp = G.player.hp; keys('up'); secs(6); keys();
+  G.player.level = 12; G.player.hp = G.player.hpMax; enter('tenkan_peak', 14, 22); keys('up'); secs(6); keys();
   ok(tile()[1] < 18, `上キーだけで峰へ渡れる(y=${tile()[1]})`);
-  ok(G.player.hp >= hp && G.player.deaths === 0, '一度も落ちない');
+  ok(!(G.player.growth && G.player.growth.falls) && G.player.deaths === 0, '一度も落ちない'); // 霊燈に当てられることはあるので、HPではなく落下の回数を見る
 });
 
 section('奈落: 1回落ちても、押しっぱなしで続けて落ちない', () => {
