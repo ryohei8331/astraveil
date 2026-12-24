@@ -50,7 +50,7 @@
     name: '呪印の行方',
     stages: [
       {
-        text: '黒狼の「呪印」について調べる(夜の跳ねる森に「影」が出るという…)', on: 'kill',
+        text: '夜の跳ねる森で「影」を討つ(注意: 封印が1つ増える)', on: 'kill',
         check: d => d.id === 'shadow_fenreed',
       },
     ],
@@ -86,7 +86,7 @@
     {
       id: 'trig_ex_rabbit', on: 'talk',
       check: d => d.id === 'towa'
-        && G.quests.conds.fullMoonNight() && G.quests.conds.unarmed()
+        && G.quests.conds.unarmed() // 満月の夜かどうかは秘園の入口(月門)が見ている。庭で夜が明けても話は進む
         && !G.quests.active.epic_lunahare && !G.quests.completed.epic_lunahare,
       run: () => G.game.defer(0.4, () => G.quests.start('epic_lunahare')),
     },

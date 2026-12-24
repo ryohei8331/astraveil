@@ -117,13 +117,14 @@ G.quests = (() => {
   };
 
   // ---- 呪印(宵闇のフェンリード): 装備スロット封印。影を倒すと解除ではなく上位に上書き(仕様) ----
+  const CURSE_SLOTS = ['armor', 'acc1', 'acc2']; // 武器は封じない(解除手段が無いため)。段階は3つ=枠も3つ
   const applyCurse = () => {
     const p = G.player;
     if (p.curse.level >= 3) return;
     p.curse.level++;
-    const cands = ['armor', 'acc1', 'acc2', 'weapon'].filter(s => !p.curse.sealed.includes(s));
+    const cands = CURSE_SLOTS.filter(s => !p.curse.sealed.includes(s));
     if (cands.length) {
-      const slot = cands[Math.floor(Math.random() * Math.min(cands.length, p.curse.level === 3 ? 4 : 3))];
+      const slot = cands[Math.floor(Math.random() * cands.length)];
       p.curse.sealed.push(slot);
       if (p.equipment[slot]) { // 装備強制解除
         p.inventory[p.equipment[slot]] = (p.inventory[p.equipment[slot]] || 0) + 1;
@@ -160,7 +161,25 @@ G.quests = (() => {
   };
 
   const save = () => ({ flags: S.flags, active: S.active, completed: S.completed });
-  const load = d => { if (d) { S.flags = d.flags || {}; S.active = d.active || {}; S.completed = d.completed || {}; } };
+  const load = d => { if (d) { S.flags = d.flags || {}; S.active = d.active || {}; S.completed = d.completed || {}; repair(); } };
+  // 以前の版の不具合で詰まったセーブを、読み込み時に直す
+  const repair = () => {
+    const p = G.player, probe = S.active.q_ruins_probe;
+    // 依頼を受ける前に廟守を倒していて「廟守を討つ」が達成不能 → 報告の段階へ
+    if (S.flags.starsteel_open && probe && probe.stage < 2) probe.stage = 2;
+    // 呪印が武器を封じている → まだ封じられていない別の枠へ移す(何も着けていない枠を優先)
+    if (p && p.curse && (p.curse.sealed || []).includes('weapon')) {
+      p.curse.sealed = p.curse.sealed.filter(s => s !== 'weapon');
+      const free = ['acc2', 'acc1', 'armor'].filter(s => !p.curse.sealed.includes(s));
+      const to = free.find(s => !p.equipment[s]) || free[0];
+      if (to) {
+        p.curse.sealed.push(to);
+        const worn = p.equipment[to];
+        if (worn) { p.inventory[worn] = (p.inventory[worn] || 0) + 1; p.equipment[to] = null; }
+        G.ui.chat(`[SYSTEM] 呪印の封印が【武器】から【${G.Items.slotName(to)}】へ移りました。武器を装備できます`);
+      }
+    }
+  };
 
   const reset = () => { S.flags = {}; S.active = {}; S.completed = {}; };
   return {
