@@ -310,6 +310,7 @@
     rect(m, 10, 2, 10, 8, ','); // 山頂の祭壇平原
     rect(m, 13, 4, 4, 3, 'g');
     rect(m, 13, 22, 4, 2, '.'); put(m, 14, 23, '='); put(m, 15, 23, '=');
+    rect(m, 14, 20, 2, 3, '='); // 山頂へ続く足場
     Z['tenkan_peak'] = {
       name: '天冠の峰', biome: 'moon', mood: 'mystic', fallHeight: 26,
       map: S2(m),

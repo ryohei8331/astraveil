@@ -129,7 +129,7 @@
     scatter(m, 'h', 46, 2, 2, 30, 20);
     scatter(m, ',', 40, 2, 2, 30, 20);
     scatter(m, 'T', 10, 2, 2, 30, 20);
-    vline(m, 17, 1, 4, '='); hline(m, 16, 18, 1, '=');
+    vline(m, 17, 0, 4, '='); hline(m, 16, 18, 1, '='); hline(m, 16, 18, 0, '=');
     Z['numano'] = {
       name: '泥濘の沼野', biome: 'swamp', mood: 'dungeon',
       map: S(m),
@@ -285,7 +285,7 @@
     // 星鋼の門(世界フラグで開く宝物庫)
     rect(m, 26, 16, 7, 8, 'r');
     vline(m, 26, 17, 22, 'D');
-    hline(m, 15, 17, 1, 'r');
+    hline(m, 15, 17, 1, 'r'); hline(m, 15, 17, 0, 'g');
     Z['ruins'] = {
       name: '星鋼の遺構', biome: 'ruins', mood: 'boss', dark: true, gateFlag: 'starsteel_open',
       map: S(m),

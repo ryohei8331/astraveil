@@ -19,7 +19,7 @@ G.Magic = (() => {
   };
   const tickCharge = (p, dt) => {
     p.magicCharge.t += dt;
-    if (p.magicCharge.t > 2.4) { fizzle(p); }
+    if (p.magicCharge.t > 2.4) { fizzle(p); return; }
     if (G.U.chance(0.3)) {
       G.fx.burst(p.x + G.U.rnd(-14, 14), p.y - 6 + G.U.rnd(-14, 14), ELEMENTS[p.magicCharge.el].color, 1, 25);
     }
