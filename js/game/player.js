@@ -129,7 +129,11 @@ G.Player = (() => {
         }
         dmg = Math.round(dmg);
         if (G.Growth) G.Growth.note('falls');
-        this.x = this.lastSafe.x; this.y = this.lastSafe.y;
+        // 縁に半身を残さず、足場のタイル内へ完全に戻す
+        const inTile = v => { const t0 = Math.floor(v / G.TILE) * G.TILE, m = this.r * 0.8 + 0.01; return G.U.clamp(v, t0 + m, t0 + G.TILE - m); };
+        this.x = inTile(this.lastSafe.x); this.y = inTile(this.lastSafe.y);
+        // 倒しっぱなしのスティックで落ち続けないよう、一度離すまで縁で止まる(world.isSolidForが参照)
+        this.dodgeT = 0; this.staggerT = 0.5; this.invulnT = Math.max(this.invulnT, 1); this.pitGuard = true;
         G.fx.shake(6);
         G.fx.float(this.x, this.y - 30, text, { color: '#8fd0ff', size: 12 });
         if (dmg > 0) G.Combat.hitPlayer(dmg, { pure: true, label: '落下' });
@@ -198,10 +202,11 @@ G.Player = (() => {
           this.hp = Math.min(this.hpMax, this.hp + (2.5 + this.stats.VIT * 0.08) * pdt);
         }
 
+        const ax = G.input.axis();
+        if (!ax.x && !ax.y) this.pitGuard = false;
         if (G.game.mode !== 'play' || this.staggerT > 0) return;
 
         // ---- 移動 ----
-        const ax = G.input.axis();
         const drifting = this.dodgeT > 0;
         if (drifting) {
           // 回避/慣性駆動スライド
