@@ -503,8 +503,8 @@ G.Labels = (() => {
       if (bare) { text(ctx, o, o.x, o.y, font); continue; }
       if (o.x < -tw / 2 || o.x > vw + tw / 2 || o.y < 0 || o.y > vh + 20) continue;
       const x = tw + 8 > vw ? o.x : G.U.clamp(o.x, Math.min(tw / 2 + 4, o.x + 24), Math.max(vw - tw / 2 - 4, o.x - 24));
-      let y = o.y, ok = false;
-      for (const dy of [0, -size - 3, size * 2 + 26, -size * 2 - 6]) if (!hit(x - tw / 2 - 1, o.y + dy - size, tw + 2, size + 3)) { y = o.y + dy; ok = true; break; }
+      let y = o.y, ok = false; // 空いている所を探す: 頭上 → 少し上 → 足元の下
+      for (const dy of [0, -size - 3, 36 * (o.s || 1) + size + 5, -size * 2 - 6]) if (!hit(x - tw / 2 - 1, o.y + dy - size, tw + 2, size + 3)) { y = o.y + dy; ok = true; break; }
       if (!ok && !o.must) continue;
       text(ctx, o, x, y, font);
       placed.push([x - tw / 2 - 1, y - size, tw + 2, size + 3]);

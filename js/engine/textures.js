@@ -105,23 +105,23 @@ G.Tex = (() => {
         }
       });
 
-      // 5: 岩石(割れ目のあるファセット)
+      // 5: 岩石(大小の面が重なり、上の縁が明るい)
       cell('rock', x2 => {
-        base(x2, 0.82);
-        for (let i = 0; i < 14; i++) { // 面
-          x2.fillStyle = gray(R(0.72, 0.96));
-          const gx = R(-6, CELL), gy = R(-6, CELL), s2 = R(10, 24);
-          x2.beginPath();
-          x2.moveTo(gx, gy); x2.lineTo(gx + s2, gy + R(-4, 4)); x2.lineTo(gx + s2 - R(2, 8), gy + s2); x2.lineTo(gx - R(0, 6), gy + s2 - R(2, 8));
-          x2.closePath(); x2.fill();
+        base(x2, 0.78);
+        for (let i = 0; i < 26; i++) { // 面
+          const gx = R(0, CELL), gy = R(0, CELL), s2 = R(7, 15), v = R(0.70, 0.90), n = 5 + Math.floor(R(0, 2)), a0 = R(0, 6), pts = [];
+          for (let k = 0; k < n; k++) { const a = a0 + k / n * 6.2832, q = s2 * R(0.75, 1.1); pts.push([gx + Math.cos(a) * q, gy + Math.sin(a) * q * 0.78]); }
+          const poly = (dx, dy, c) => { x2.fillStyle = gray(c); x2.beginPath(); pts.forEach(([a, b], k) => k ? x2.lineTo(a + dx, b + dy) : x2.moveTo(a + dx, b + dy)); x2.closePath(); x2.fill(); };
+          poly(0.7, 1.2, v * 0.74); poly(-0.3, -0.8, Math.min(1, v * 1.14)); poly(0, 0, v);
         }
-        x2.strokeStyle = gray(0.58); x2.lineWidth = 1; // 亀裂
-        for (let i = 0; i < 7; i++) {
-          x2.beginPath(); x2.moveTo(R(0, CELL), R(0, CELL));
-          for (let k = 0; k < 4; k++) x2.lineTo(R(0, CELL), R(0, CELL));
+        x2.strokeStyle = gray(0.54); x2.lineWidth = 0.9; x2.lineJoin = 'round'; // 短い亀裂
+        for (let i = 0; i < 5; i++) {
+          let gx = R(0, CELL), gy = R(0, CELL), a = R(0, 6.28);
+          x2.beginPath(); x2.moveTo(gx, gy);
+          for (let k = 0; k < 4; k++) { a += R(-0.8, 0.8); gx += Math.cos(a) * R(3, 6); gy += Math.sin(a) * R(3, 6); x2.lineTo(gx, gy); }
           x2.stroke();
         }
-        speckle(x2, 250, 0.7, 0.92);
+        speckle(x2, 260, 0.68, 0.94);
       });
 
       // 6: 漆喰+木骨の壁(家の側面)
@@ -338,17 +338,15 @@ G.Tex = (() => {
         speckle(x2, 300, 0.66, 0.9);
       });
 
-      // 21: 横縞の崖(手がかりのある地層)
+      // 21: 登れる崖(張り出した岩棚が段々に続く)
       cell('strata', x2 => {
-        base(x2, 0.8);
-        for (let i = 0; i < 6; i++) {
-          const gy = i * 10.66, v = R(0.66, 0.98);
-          x2.fillStyle = gray(v); x2.beginPath(); x2.moveTo(-6, gy);
-          for (let gx = -6; gx <= CELL + 6; gx += 4) x2.lineTo(gx, gy + Math.sin(gx * 6.2832 / CELL * 2 + i * 2) * 1.6);
-          x2.lineTo(CELL + 6, gy + 9); x2.lineTo(-6, gy + 9); x2.fill();
-          x2.fillStyle = gray(0.5); for (let k = 0; k < 3; k++) x2.fillRect(R(0, CELL), gy + 7.6, R(6, 16), 1.8);
+        base(x2, 0.70);
+        for (let i = 0; i < 2; i++) for (let k = 0; k < 3; k++) { // 不揃いな岩のかたまりを積む
+          const w = R(20, 27), h = R(26, 31), gy = i * CELL / 2 + R(-2, 2), gx = k * CELL / 3 + i * 11 + R(-3, 3), v = R(0.74, 0.94), q = R(-3, 3);
+          const rock = (dx, dy, c, hh) => { x2.fillStyle = gray(c); x2.beginPath(); x2.moveTo(gx + dx + 3, gy + dy + q); x2.lineTo(gx + w - 4 + dx, gy + dy - q * 0.6); x2.lineTo(gx + w + dx, gy + dy + hh * 0.5); x2.lineTo(gx + w - 3 + dx, gy + hh + dy); x2.lineTo(gx + 2 + dx, gy + hh + dy - 1.5); x2.lineTo(gx - 1 + dx, gy + dy + hh * 0.42); x2.closePath(); x2.fill(); };
+          rock(1, 4, 0.44, h); rock(0, 0, v, h); rock(0.4, 0, Math.min(1, v * 1.17), 6);
         }
-        speckle(x2, 260, 0.64, 0.95);
+        speckle(x2, 240, 0.62, 0.92);
       });
 
       // 22: 破風(妻壁。木骨は縦一本だけ)

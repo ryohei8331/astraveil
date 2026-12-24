@@ -690,7 +690,13 @@ G.Enemy = (() => {
           SP.ball(ctx, x, y, r, r * 0.94, col); if (k > 0 && k < 7) for (const s of [-1, 1]) { ctx.fillStyle = 'rgba(190,220,255,.75)'; ctx.beginPath(); ctx.ellipse(x + s * r * 0.35, y + r * 0.25, r * 0.17, r * 0.22, 0, 0, 7); ctx.fill(); ctx.fillStyle = 'rgba(20,30,60,.6)'; ctx.beginPath(); ctx.arc(x + s * r * 0.35, y + r * 0.27, r * 0.08, 0, 7); ctx.fill(); } }
         return;
       }
-      const boss = !!e.def.boss, tr = e.trail || [], n = tr.length;
+      const boss = !!e.def.boss;
+      if (!boss && !e.trail) e.trail = Array.from({ length: 18 }, (_, i) => ({ x: e.x - fx * i * 2.4 + Math.sin(i * 0.5) * fy * 5, y: e.y - fy * i * 2.4 + Math.sin(i * 0.5) * 5 }));
+      const tr = e.trail || [], n = tr.length;
+      if (!boss && n) { // 這った跡を体がたどる
+        const d = Math.hypot(e.x - tr[0].x, e.y - tr[0].y);
+        if (d > 2.4) { tr.unshift({ x: e.x, y: e.y }); if (tr.length > 18) tr.pop(); }
+      }
       for (let i = n - 1; i >= 0; i -= 2) { // 尾から頭へ
         const sg = tr[i], x = sg.x - e.x, y = sg.y - e.y - S * 0.3, q = 1 - i / Math.max(1, n), r = S * (0.30 + 0.62 * Math.sqrt(q));
         ctx.fillStyle = 'rgba(0,0,0,.20)'; ctx.beginPath(); ctx.ellipse(x, y + r * 0.85, r * 0.95, r * 0.4, 0, 0, 7); ctx.fill();

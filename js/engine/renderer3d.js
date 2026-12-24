@@ -120,7 +120,7 @@ void main(){
       }
     }
     if ((m == 0.0 || m == 3.0) && vN.y > 0.8) c *= 0.88 + 0.24 * vn(vW.xz * 0.042); // 地面の大きなむら
-    if (m == 3.0) al = smoothstep(0.34, 0.58, vCol.a + (vn(vW.xz * 0.13) * 0.62 + vn(vW.xz * 0.47) * 0.38 - 0.5) * 0.80); // 草が道へ食い込む不揃いな縁
+    if (m == 3.0) al = smoothstep(0.34, 0.58, vCol.a + (vn(vW.xz * 0.13) * 0.62 + vn(vW.xz * 0.47) * 0.38 - 0.5) * 0.80) * smoothstep(0.02, 0.24, vCol.a); // 草が道へ食い込む不揃いな縁
   } else if (m == 5.0) {
     c *= 0.90 + vn((vW.xz + vW.y * 0.6) * 0.5) * 0.18;
   }
@@ -173,8 +173,8 @@ void main(){
   if (uCld > 0.01) { // ゆっくり流れる雲の影
     lc *= 1.0 - smoothstep(0.52, 0.80, vn(vW.xz * 0.011 + vec2(uTime * 0.016, uTime * 0.007))) * 0.22 * uCld;
   } else if (uCld < -0.01) { // 水底に揺れる光の網
-    float w1 = vn(vW.xz * 0.045 + vec2(uTime * 0.13, uTime * 0.06)), w2 = vn(vW.xz * 0.052 - vec2(uTime * 0.08, uTime * 0.12));
-    lc += vec3(0.10, 0.30, 0.34) * pow(1.0 - abs(w1 + w2 - 1.0), 8.0) * max(0.0, N.y);
+    float w1 = vn(vW.xz * 0.062 + vec2(uTime * 0.13, uTime * 0.06)), w2 = vn(vW.xz * 0.071 - vec2(uTime * 0.08, uTime * 0.12));
+    lc += vec3(0.05, 0.15, 0.17) * pow(1.0 - abs(w1 + w2 - 1.0), 9.0) * max(0.0, N.y);
   }
   // トーンマッピング → 霧 → 色の仕上げ(彩度・コントラスト)
   lc = lc / (lc + vec3(0.85)) * 1.85;
@@ -430,17 +430,18 @@ void main(){
     }
   };
   // 丸い葉のかたまり
-  const ball = (b, x, y, z, r, ry, c, n, rot, sw) => {
-    const RG = [[-0.45, 0.80, 0.56], [0.15, 1.0, 0.86], [0.70, 0.70, 1.12]]; // [高さ, 半径, 明るさ]
+  const ball = (b, x, y, z, r, ry, c, n, rot, sw, lite = false) => {
+    const RG = lite ? [[-0.30, 0.98, 0.58], [0.55, 0.80, 1.06]] : [[-0.45, 0.80, 0.56], [0.15, 1.0, 0.86], [0.70, 0.70, 1.12]], top = RG.length - 1; // [高さ, 半径, 明るさ]
     for (let i = 0; i < n; i++) {
       const p0 = i / n * 6.2832 + rot, p1 = (i + 1) / n * 6.2832 + rot, pm = (p0 + p1) / 2;
       const cs = [Math.cos(p0), Math.sin(p0), Math.cos(p1), Math.sin(p1)];
-      const at = (k, e) => [x + cs[e] * r * RG[k][1], y + RG[k][0] * ry, z + cs[e + 1] * r * RG[k][1]];
+      const lobe = [i % n, (i + 1) % n].map(q => 0.90 + G.U.hash2(q * 7 + (x | 0), z | 0) * 0.22); // こんもりと不揃いな輪郭
+      const at = (k, e) => [x + cs[e] * r * RG[k][1] * lobe[e >> 1], y + RG[k][0] * ry * (1.5 - lobe[e >> 1] * 0.5), z + cs[e + 1] * r * RG[k][1] * lobe[e >> 1]];
       const nn = (k, e) => [cs[e], RG[k][0] * 1.4 + 0.15, cs[e + 1]];
-      if (Math.sin(pm) > -0.75) for (let k = 0; k < 2; k++) {
+      if (Math.sin(pm) > (lite ? -0.4 : -0.75)) for (let k = 0; k < top; k++) {
         quad(b, [at(k, 0), at(k, 2), at(k + 1, 2), at(k + 1, 0)], c, [RG[k][2], RG[k][2], RG[k + 1][2], RG[k + 1][2]], [nn(k, 0), nn(k, 2), nn(k + 1, 2), nn(k + 1, 0)], sw);
       }
-      tri(b, [at(2, 0), at(2, 2), [x, y + ry, z]], c, [1.12, 1.12, 1.24], [nn(2, 0), nn(2, 2), [0, 1, 0]], sw);
+      tri(b, [at(top, 0), at(top, 2), [x, y + ry, z]], c, [RG[top][2], RG[top][2], 1.24], [nn(top, 0), nn(top, 2), [0, 1, 0]], sw);
     }
   };
 
@@ -459,11 +460,11 @@ void main(){
     const h = G.U.hash2((x * 3) | 0, (z * 5) | 0), rot = h * 6;
     if (!cheap) { mat('bark'); prism(b, x, z, y - 1, y + 20 * k, 3.8 * k, 2.6 * k, 5, BARK, 0.7, 0.9, rot); }
     mat('leaf', M.LEAF);
-    ball(b, x, y + 29 * k, z, 16 * k, 15 * k, c, cheap ? 6 : 8, rot, 0.25);
+    ball(b, x, y + 29 * k, z, 16 * k, 15 * k, c, 7, rot, 0.25, cheap);
     if (cheap) return;
     const a = rot + 1;
-    ball(b, x + Math.cos(a) * 8 * k, y + 21 * k, z + Math.abs(Math.sin(a)) * 7 * k + 2, 9 * k, 8 * k, c.map(v => v * 0.94), 6, rot, 0.2);
-    ball(b, x - Math.cos(a) * 7 * k, y + 38 * k, z + 3, 9 * k, 8 * k, c.map(v => v * 1.08), 6, rot + 1, 0.4);
+    ball(b, x + Math.cos(a) * 8 * k, y + 21 * k, z + Math.abs(Math.sin(a)) * 7 * k + 2, 9.5 * k, 8.5 * k, c.map(v => v * 0.94), 5, rot, 0.2);
+    ball(b, x - Math.cos(a) * 7 * k, y + 38 * k, z + 3, 9.5 * k, 8.5 * k, c.map(v => v * 1.08), 5, rot + 1, 0.4);
   };
   const tuft = (b, x, y, z, h, c, n, seed2) => { // 草の株: 先の尖った葉を束ねる
     mat('leaf', M.LEAF);
@@ -521,16 +522,16 @@ void main(){
     town: { g: ['grassA', '#74a04c', '#4c7f38'], p: ['cobble', '#c9b48e', '#a9936e'], tree: ['#5c9a3c', '#438239'], skirt: 'land', fog: '#bfd8e2' },
     indoor: { g: ['plank', '#8a6a48', '#77593c'], p: ['plank', '#9a7850', '#86673f'], tree: ['#4f8f35', '#3c7a38'], skirt: 'rock', fog: '#2a2018' },
     cave: { g: ['dirt', '#6e6477', '#544c60'], p: ['dirt', '#978aa0', '#7f7389'], tree: ['#4a6a5a', '#3a584a'], skirt: 'rock', fog: '#8d93b4' },
-    moon: { g: ['grassA', '#8296c4', '#6579a8'], p: ['cobble', '#c6cce6', '#a9b1d2'], tree: ['#a9b6ea', '#c3a9e2'], skirt: 'land', fog: '#9fb0e0' },
+    moon: { g: ['grassA', '#7386b8', '#53669a'], p: ['cobble', '#aab2d4', '#8c95bc'], tree: ['#8f9fdc', '#b48fd4'], skirt: 'land', fog: '#8496cc' },
     beach: { g: ['pave', '#d9cba8', '#c9b994'], p: ['cobble', '#c4a87e', '#ab9069'], tree: ['#5f9a3c', '#417a2e'], skirt: 'sea', fog: '#bfe0ea' },
-    abyss: { g: ['sand', '#33607c', '#264b66'], p: ['sand', '#3f7088', '#315c74'], tree: ['#2f6a5a', '#25574c'], skirt: 'rock', fog: '#0f3a56' },
+    abyss: { g: ['sand', '#4a7f92', '#2a5670'], p: ['sand', '#5d8f98', '#44747f'], tree: ['#2f6a5a', '#25574c'], skirt: 'rock', fog: '#0f3a56' },
   };
   const ZLOOK = { // 場所ごとの個性
     brenzal_town: { roof: ['#4d5f78', '#5d5668', '#446a72'], wall: '#c9bba6', stone: '#8c8790' },
     terce_town: { roof: ['#3f7f7a', '#4a7a58', '#5a6f8c'], wall: '#e6dcc4', stone: '#9a9384' },
     quinsia: { roof: ['#2f73a8', '#3a86b0', '#c0593c'], wall: '#f4efe2', stone: '#cfc6b2' },
     lunaria: { roof: ['#5a62a8', '#6e5aa8', '#4a78a8'], wall: '#e4e8f8', stone: '#9aa3c2' },
-    tenkan_peak: { g: ['sand', '#c3cde8', '#a3b1d6'], p: ['pave', '#dfe4f4', '#c2cae4'], skirt: 'cloud', fog: '#a8bbe6' },
+    tenkan_peak: { g: ['pave', '#8f9cc8', '#7482b2'], p: ['pave', '#b9c1de', '#9ca7ca'], skirt: 'cloud', fog: '#7f97d2' },
     kanade_arena: { g: ['pave', '#7f86b8', '#666da0'], skirt: 'cloud', fog: '#6f78b8' },
     kagami_ma: { g: ['pave', '#8e97c0', '#7780ac'], skirt: 'cloud', fog: '#8a92c4' },
     archive_layer: { g: ['ruinfloor', '#5c6690', '#48517a'], fog: '#1a2040' },
@@ -612,7 +613,7 @@ void main(){
 
     // ---- 岩山: 隣り合う岩をひとつの塊として、削れた稜線でつなぐ ----
     const ROCKC = { grass: '#8a8378', forest: '#7d7a70', swamp: '#76745e', town: '#8f8a82', cave: '#8a7f9c', moon: '#aab4d8', beach: '#b8ab90', abyss: '#3f6480', ruins: '#5a6878', volcano: '#5a4a46', indoor: '#6b5a48' };
-    const rockC = hexRGB(ROCKC[zn.biome] || '#8a8378'), cliffC = hexRGB(zn.biome === 'moon' ? '#8f93bc' : '#b08a62');
+    const rockC = hexRGB(ROCKC[zn.biome] || '#8a8378'), cliffC = hexRGB(zn.biome === 'moon' ? '#8488b4' : zn.biome === 'cave' ? '#a08c86' : '#a08a70');
     const rampart = zn.town && zn.biome !== 'moon';
     const peak = look.skirt === 'cloud';
     const rockSkirt = look.skirt === 'rock';
@@ -634,9 +635,10 @@ void main(){
       };
       const A = top(tx, ty), B = top(tx + 1, ty), C = top(tx + 1, ty + 1), D = top(tx, ty + 1);
       const tone = (i, j) => 0.86 + vnoise(i * 0.8, j * 0.8, 33) * 0.34;
-      mat(c === '^' ? 'strata' : 'rock');
+      mat('rock');
       const n1 = (i, j) => [(rockTop(i - 1, j, c) - rockTop(i + 1, j, c)) / 64, 1, (rockTop(i, j - 1, c) - rockTop(i, j + 1, c)) / 64];
       quad(solid, [A, B, C, D], c === '^' ? mix(colr, gA, 0.35) : colr, [tone(tx, ty) * 1.12, tone(tx + 1, ty) * 1.12, tone(tx + 1, ty + 1) * 1.12, tone(tx, ty + 1) * 1.12], [n1(tx, ty), n1(tx + 1, ty), n1(tx + 1, ty + 1), n1(tx, ty + 1)], 1, (tx + ty) & 3);
+      if (c === '^') mat('strata'); // 登れる崖は、手がかりのある段々の岩肌
       const side = (P0, P1, i0, j0, i1, j1, nx, nz) => { // 裾と中腹の2段で面を割る
         const g0 = cornerH(i0, j0) - 3, g1 = cornerH(i1, j1) - 3;
         const m0 = [(i0 * T + P0[0]) / 2 - nx * 0.6 + nx * (H2(i0 * 7, j0 * 3) - 0.3) * 3, g0 + (P0[1] - g0) * (0.42 + H2(i0, j0 * 9) * 0.2), (j0 * T + P0[2]) / 2 + nz * (H2(i0 * 7, j0 * 3) - 0.3) * 3];
@@ -976,6 +978,11 @@ void main(){
     // ---- 地図の外側: 地面・道・森・海・雲海を続けて「虚無」を見せない ----
     {
       const span = n => { const a = []; for (const d of [24, 19, 15, 12, 9, 7, 5, 4, 3, 2, 1]) a.push(-d); for (let i = 0; i <= n; i++) a.push(i); for (const d of [1, 2, 3, 4, 5, 7, 9, 12, 15, 19, 24]) a.push(n + d); return a; };
+      // 主人公が地図のどこに立っても画面に入らない外側は作らない(画面の縦横比で決まる)
+      const D1 = DIST * G.U.clamp(1.1 / viewA, 1, 1.45), seen = (x, z, r) => {
+        const north = -z, south = z - th * T, side = Math.max(-x, x - tw * T);
+        return north < D1 * 1.38 + r && south < D1 * 0.50 + r && side < Math.tan(FOVY / 2) * viewA * Math.min(D1 * 1.9, D1 + (th * T - z) * 0.66 + 40) + r;
+      };
       const XS = span(tw), ZS = span(th).filter(v => v >= -21 && v <= th + 9), kind = look.skirt;
       const exits = (zn.exits || []).filter(e => e.x === 0 || e.y === 0 || e.x + e.w === tw || e.y + e.h === th).map(e => {
         const hor = e.w === 1 && (e.x === 0 || e.x === tw - 1); // 東西へ抜ける道か
@@ -999,6 +1006,7 @@ void main(){
       for (let b = 0; b < ZS.length - 1; b++) for (let a = 0; a < XS.length - 1; a++) {
         const i0 = XS[a], i1 = XS[a + 1], j0 = ZS[b], j1 = ZS[b + 1];
         if (i0 >= 0 && i1 <= tw && j0 >= 0 && j1 <= th) continue;
+        if (kind !== 'cloud' && !seen(G.U.clamp(tw * T / 2, i0 * T, i1 * T), j0 * T, 40) && !seen(G.U.clamp(tw * T / 2, i0 * T, i1 * T), j1 * T, 40)) continue;
         const P4 = [[i0, j0], [i1, j0], [i1, j1], [i0, j1]], mi = (i0 + i1) / 2, mj = (j0 + j1) / 2, road = roadD(mi, mj) === 0;
         if (kind === 'cloud') { mat(null, M.CLOUD); quad(flat, P4.map(([i, j]) => [i * T, -40, j * T]), [0.9, 0.94, 1], 1);
           if (i1 - i0 < 2 && Math.abs(i1 - i0) && outD(mi, mj) < 1) { mat('rock'); // 足場の岩肌が雲へ沈む
@@ -1030,14 +1038,16 @@ void main(){
       }
       // 外側の森(近くは一本ずつ、遠くは霞む影)
       if (kind === 'land' || kind === 'sea') {
-        const dens = zn.biome === 'forest' ? 0.72 : zn.biome === 'grass' ? 0.55 : zn.biome === 'swamp' ? 0.5 : kind === 'sea' ? 0.22 : rampart && at(0, 0) === '#' ? 0.34 : 0.55;
+        const dens = zn.biome === 'forest' ? 0.72 : zn.biome === 'grass' ? 0.55 : zn.biome === 'swamp' ? 0.5 : kind === 'sea' ? 0.22 : rampart && at(0, 0) === '#' ? 0.28 : 0.46;
         for (let j = -19; j < th + 6; j++) for (let i = -20; i < tw + 20; i++) {
           if (i >= 0 && i < tw && j >= 0 && j < th) continue;
           const d = Math.max(-i, i - tw + 1, -j, j - th + 1), h = H2(i * 3 + 11, j * 7 + 5);
           if (d > 7 && ((i & 1) || (j & 1))) continue;
           if (h > dens || roadD(i + 0.5, j + 0.5) < 1.2 || isSea(i, j + 1)) continue;
           if (rampart && at(0, 0) === '#' && d < 2) continue;
-          const g = H2(i * 5, j * 9), x = (i + 0.5) * T + (g - 0.5) * 30, z = (j + 0.5) * T + (H2(i, j * 3) - 0.5) * 30, y = hh(i + 0.5, j + 0.5) - 2;
+          const g = H2(i * 5, j * 9), x = (i + 0.5) * T + (g - 0.5) * 30, z = (j + 0.5) * T + (H2(i, j * 3) - 0.5) * 30;
+          if (!seen(x, z, 34)) continue;
+          const y = hh(i + 0.5, j + 0.5) - 2;
           const south = j >= th, k = (south ? 0.58 : 0.82) + H2(i * 7, j) * 0.55 + (d > 7 ? 0.25 : 0), tc = mix(tA, tB, h / dens).map(v => v * (0.80 + g * 0.3));
           const round = H2(i * 11, j * 5) < (zn.biome === 'town' || kind === 'sea' ? 0.7 : zn.biome === 'grass' ? 0.35 : zn.biome === 'moon' ? 1 : 0.15);
           if (round) roundTree(d > 5 ? flat : solid, x, y, z, k, tc, true); else conifer(d > 5 ? flat : solid, x, y, z, k, tc, d > 7 ? 4 : 5, true);
@@ -1060,9 +1070,11 @@ void main(){
     meshN++;
   };
 
+  let viewA = 1; // 画面の縦横比の段(向きを変えた時だけ、見える範囲に合わせて組み直す)
   const zoneKeyNow = () => {
-    const z = G.world; // 太陽の向きはシェーダが決めるので、時刻ではメッシュを組み直さない
-    return `${z.zoneId}|${z.zone.gateFlag ? !!G.quests.flags[z.zone.gateFlag] : 0}|${G.time.isFullMoon() && G.time.isNight() ? 1 : 0}`;
+    const z = G.world, a = G.game.vw / G.game.vh; viewA = [0.52, 0.66, 0.86, 1.4, 1.9, 2.3].find(v => a <= v) || Math.ceil(a * 2) / 2;
+    // 太陽の向きはシェーダが決めるので、時刻ではメッシュを組み直さない
+    return `${z.zoneId}|${viewA}|${z.zone.gateFlag ? !!G.quests.flags[z.zone.gateFlag] : 0}|${G.time.isFullMoon() && G.time.isNight() ? 1 : 0}`;
   };
 
   // ---- ポストプロセス用FBO ----
@@ -1102,7 +1114,7 @@ void main(){
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
   // 描き終えた画面(アンチエイリアス済み)を写し取り、明るい所だけぼかして足す
-  const runBloom = (w, h) => {
+  const runBloom = (w, h, amt) => {
     ensurePost(w, h);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
@@ -1133,7 +1145,7 @@ void main(){
     gl.bindTexture(gl.TEXTURE_2D, bloomA.t);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     gl.uniform1i(loc(addProg, 'uT'), 0);
-    gl.uniform1f(loc(addProg, 'uAmt'), 0.85);
+    gl.uniform1f(loc(addProg, 'uAmt'), 0.85 * amt);
     fsQuad(addProg);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.DEPTH_TEST);
@@ -1201,8 +1213,8 @@ void main(){
     [0.27, [0.90, 0.70, 0.46], [0.28, 0.33, 0.46], [0.22, 0.19, 0.17], [0.95, 0.82, 0.66], 0.45],
     [0.38, [0.92, 0.84, 0.66], [0.27, 0.34, 0.46], [0.22, 0.20, 0.16], [1, 1, 1], 0],
     [0.62, [0.94, 0.86, 0.68], [0.27, 0.34, 0.46], [0.22, 0.20, 0.16], [1, 1, 1], 0],
-    [0.73, [1.02, 0.70, 0.38], [0.30, 0.32, 0.44], [0.23, 0.19, 0.17], [1.0, 0.78, 0.54], 0.55],
-    [0.795, [0.88, 0.42, 0.20], [0.37, 0.32, 0.46], [0.24, 0.18, 0.20], [0.88, 0.50, 0.42], 0.9],
+    [0.73, [1.02, 0.76, 0.46], [0.29, 0.33, 0.45], [0.23, 0.20, 0.17], [1.0, 0.80, 0.58], 0.5],
+    [0.795, [0.92, 0.52, 0.30], [0.35, 0.36, 0.52], [0.24, 0.21, 0.23], [0.86, 0.52, 0.48], 0.85],
     [0.835, [0, 0, 0], [0.29, 0.31, 0.50], [0.16, 0.16, 0.24], [0.34, 0.28, 0.44], 1],
     [0.87, [0, 0, 0], [0.24, 0.31, 0.52], [0.13, 0.15, 0.24], [0.13, 0.17, 0.33], 1],
     [1.00, [0, 0, 0], [0.24, 0.31, 0.52], [0.13, 0.15, 0.24], [0.13, 0.17, 0.33], 1],
@@ -1230,6 +1242,7 @@ void main(){
     }
     const l = Math.hypot(dir[0], dir[1], dir[2]);
     const cave = zone.biome === 'cave';
+    if (zone.biome === 'moon' && day) { sun = [sun[0] * 0.70, sun[1] * 0.78, sun[2] * 1.02]; } // 月の土地は昼でも淡い光
     return { dark, day, dir: dir.map(v => v / l), sun, sky, gnd, fog, den: 0.95 + wDark * 2, night: G.U.clamp((dark - 0.12) * 2.1, 0, 1),
       cld: cave || zone.indoor || !day ? 0 : 1 - wDark, sat: 1.10, con: 1.08, shadow: day ? G.U.clamp(Math.max(sun[0], sun[1]) * 1.5, 0, 0.86) : 0 };
   };
@@ -1376,7 +1389,7 @@ void main(){
       bind(waterVbo); gl.drawArrays(gl.TRIANGLES, 0, nOver);
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.depthMask(true);
     }
-    if (useBloom) runBloom(GW, GH);
+    if (useBloom && E.night > 0.02) runBloom(GW, GH, Math.min(1, E.night * 1.5)); // 光のにじみは暗い時だけ(昼は輪郭をくっきり、描画も軽く)
 
     // ---- オーバーレイ: エンティティを奥行きソートして既存2D描画を重ねる ----
     const drawList = [];
@@ -1410,6 +1423,14 @@ void main(){
         ctx.drawImage(glowOf(l.gc || 0), pr.x - r, pr.y - r, r * 2, r * 2);
       }
       ctx.restore();
+      drawList.forEach(({ e, pr }, i) => { // 炎や転移門は自ら光るので、暮れた色の上からもう一度(手前に人が立つ時は重ねない)
+        if (!e.drawGlow) return;
+        const s = spriteScale(pr, e);
+        for (let k = i + 1; k < drawList.length; k++) { const q = drawList[k].pr; if (Math.abs(q.x - pr.x) < 26 * s && q.y - pr.y < 44 * s) return; }
+        ctx.setTransform(s * dpr, 0, 0, s * dpr, pr.x * dpr, pr.y * dpr);
+        e.drawGlow(ctx, { x: e.x, y: e.y });
+      });
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     // 灯りのにじみはキャラの後ろへ
     ctx.save();

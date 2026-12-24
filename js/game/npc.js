@@ -191,6 +191,16 @@ G.NPC = (() => {
         G.fx.ring(pl.x, pl.y, '#7ee0a3', 60, 0.6);
         G.fx.float(pl.x, pl.y - 40, '休憩: 全回復!', { color: '#7ee0a3', size: 14 });
       },
+      drawGlow(ctx, cam) { // 炎(夜の色を重ねた後にも描く)
+        const px = this.x - cam.x, py = this.y - cam.y;
+        const flame = (k, w, h, col) => {
+          const sw = Math.sin(this.t * 9 + k) * w * 0.28, hh = h * (0.88 + 0.12 * Math.sin(this.t * 13 + k * 2));
+          ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(px - w, py - 2);
+          ctx.quadraticCurveTo(px - w * 1.15, py - hh * 0.5, px + sw, py - hh); ctx.quadraticCurveTo(px + w * 1.15, py - hh * 0.5, px + w, py - 2);
+          ctx.quadraticCurveTo(px, py + 3, px - w, py - 2); ctx.fill();
+        };
+        flame(0, 8.5, 27, '#f0641e'); flame(1.4, 6, 20, '#ffab2e'); flame(2.6, 3.2, 12, '#fff0a0');
+      },
       draw(ctx, cam) {
         const px = this.x - cam.x, py = this.y - cam.y;
         // 焚き火: 石の輪+組んだ薪+揺れる炎
@@ -202,13 +212,7 @@ G.NPC = (() => {
           ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(24,14,10,.8)'; ctx.beginPath(); ctx.moveTo(px + x0, py + y0); ctx.lineTo(px + x1, py + y1); ctx.stroke();
           ctx.lineWidth = 3.2; ctx.strokeStyle = '#7a4c2c'; ctx.stroke();
         }
-        const flame = (k, w, h, col) => {
-          const sw = Math.sin(this.t * 9 + k) * w * 0.28, hh = h * (0.88 + 0.12 * Math.sin(this.t * 13 + k * 2));
-          ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(px - w, py - 2);
-          ctx.quadraticCurveTo(px - w * 1.15, py - hh * 0.5, px + sw, py - hh); ctx.quadraticCurveTo(px + w * 1.15, py - hh * 0.5, px + w, py - 2);
-          ctx.quadraticCurveTo(px, py + 3, px - w, py - 2); ctx.fill();
-        };
-        flame(0, 8.5, 27, '#f0641e'); flame(1.4, 6, 20, '#ffab2e'); flame(2.6, 3.2, 12, '#fff0a0');
+        this.drawGlow(ctx, cam);
         for (let a = 0.35; a < 3.1; a += 0.62) stoneAt(a);
         // 案内
         G.Labels.add(ctx, px, py - 32, { text: '休憩(全回復)', color: '#9cf0bc', pri: 72 });
@@ -218,6 +222,15 @@ G.NPC = (() => {
         if (p.cond && !G.quests.conds[p.cond]()) { G.Guide.blocked(p); return; }
         G.audio.sfx('warp');
         G.game.changeZone(p.to, p.tx, p.ty);
+      },
+      drawGlow(ctx, cam) {
+        if (p.cond && !G.quests.conds[p.cond]()) return;
+        const px = this.x - cam.x, py = this.y - cam.y;
+        for (let k = 0; k < 3; k++) { // 吸い込まれる渦
+          const f = (this.t * 0.5 + k / 3) % 1, a0 = this.t * 2.4 + k * 2.1;
+          ctx.strokeStyle = `rgba(214,255,246,${0.85 * f})`; ctx.lineWidth = 2.2;
+          ctx.beginPath(); ctx.ellipse(px, py - 16, 13 * (1 - f) + 1, 21 * (1 - f) + 1, 0, a0, a0 + 3.6); ctx.stroke();
+        }
       },
       draw(ctx, cam) {
         const px = this.x - cam.x, py = this.y - cam.y;
@@ -234,11 +247,7 @@ G.NPC = (() => {
         ctx.strokeStyle = on ? `rgba(148,236,216,${0.75 + 0.25 * Math.sin(this.t * 3)})` : 'rgba(120,120,140,.5)';
         ctx.lineWidth = 3.5;
         ctx.beginPath(); ctx.ellipse(px, py - 16, 15, 24, 0, 0, 7); ctx.fillStyle = on ? 'rgba(20,70,90,.62)' : 'rgba(30,32,48,.55)'; ctx.fill(); ctx.stroke();
-        if (on) for (let k = 0; k < 3; k++) { // 吸い込まれる渦
-          const f = (this.t * 0.5 + k / 3) % 1, a0 = this.t * 2.4 + k * 2.1;
-          ctx.strokeStyle = `rgba(214,255,246,${0.85 * f})`; ctx.lineWidth = 2.2;
-          ctx.beginPath(); ctx.ellipse(px, py - 16, 13 * (1 - f) + 1, 21 * (1 - f) + 1, 0, a0, a0 + 3.6); ctx.stroke();
-        }
+        if (on) this.drawGlow(ctx, cam);
         ctx.strokeStyle = on ? 'rgba(148,236,216,.5)' : 'rgba(120,120,140,.4)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(px, py + 8, 17, 5, 0, 0, 7); ctx.stroke();
         // ラベル: どこへ・入れるか
         const zn = G.DATA.zones[p.to];
