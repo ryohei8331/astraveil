@@ -6,11 +6,17 @@ G.save = (() => {
   let activeKey = 'auto'; // 現在プレイ中キャラのキー(旧仕様互換で'auto'既定)
 
   const serialize = () => {
-    const p = G.player;
+    const p = G.player, W = G.world;
+    // 穴や水の上(跳躍中など)で保存すると、読み込んだ瞬間に落ちる。直前の足場を記録する
+    let at = p;
+    if (p.airborne || '_~'.includes(W.tileUnder(p))) {
+      const c = W.tileUnder(p.lastSafe);
+      if (!W.isSolidFor(c, p) && c !== '_') at = p.lastSafe;
+    }
     return {
       version: 1, date: new Date().toLocaleString('ja-JP'),
       player: {
-        name: p.name, x: p.x, y: p.y, level: p.level, exp: p.exp, statPoints: p.statPoints,
+        name: p.name, x: at.x, y: at.y, level: p.level, exp: p.exp, statPoints: p.statPoints,
         base: p.base, hp: p.hp, mp: p.mp, stm: p.stm, hunger: p.hunger, stella: p.stella,
         inventory: p.inventory, equipment: p.equipment,
         skillsKnown: p.skillsKnown, hotbar: p.hotbar, proficiency: p.proficiency,
@@ -79,6 +85,15 @@ G.save = (() => {
     G.game.timeScale = 1;
     G.world.load(d.zone, Math.floor(d.player.x / G.TILE), Math.floor(d.player.y / G.TILE));
     p.x = d.player.x; p.y = d.player.y;
+    const W = G.world, T = G.TILE, bad = (tx, ty) => { const c = W.tile(tx, ty); return W.isSolidFor(c, p) || c === '_'; };
+    if (bad(Math.floor(p.x / T), Math.floor(p.y / T))) { // 壁や穴の中で保存されていたら、いちばん近い足場へ
+      let bd = Infinity;
+      for (let ty = 0; ty < W.S.th; ty++) for (let tx = 0; tx < W.S.tw; tx++) {
+        const x = (tx + 0.5) * T, y = (ty + 0.5) * T, q = G.U.dist(d.player.x, d.player.y, x, y);
+        if (q < bd && !bad(tx, ty)) { bd = q; p.x = x; p.y = y; }
+      }
+    }
+    p.lastSafe = { x: p.x, y: p.y };
     G.ui.chat(`[SYSTEM] おかえりなさい、${p.name}さん(前回: ${d.date})`);
   };
 
