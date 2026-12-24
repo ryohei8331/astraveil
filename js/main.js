@@ -290,7 +290,7 @@ G.game = {
     if (g.mode !== 'play' || G.fx.freeze) return;
 
     // 3D初期化失敗を黙って握りつぶさない(2Dに落ちたら必ず知らせる)
-    if (!g._r3dWarned && G.settings.render3d && G.R3D && !G.R3D.ok) {
+    if (!g._r3dWarned && G.settings.render3d && G.R3D && !G.R3D.ok && !G.R3D.reviving) { // 復帰待ちの間は知らせない
       g._r3dWarned = true;
       G.ui.toast('HD-3D描画の初期化に失敗したため2D表示で継続します(報告歓迎)');
       G.ui.chat('[SYSTEM] 描画: 2Dフォールバック中');
@@ -341,11 +341,14 @@ G.game = {
         const dark = zone.dark ? 0.72 : (zone.indoor ? 0 : G.time.darkness());
         if (dark > 0.01) {
           const px = G.player.x - cam.x, py = G.player.y - cam.y;
-          const grad = ctx.createRadialGradient(px, py, 60, px, py, zone.dark ? 220 : 420);
-          const moon = G.time.isFullMoon() && !zone.dark ? '20,24,52' : '8,10,22';
-          grad.addColorStop(0, `rgba(${moon},0)`);
-          grad.addColorStop(1, `rgba(${moon},${dark})`);
-          ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+          const moon = G.time.isFullMoon() && !zone.dark ? '20,24,52' : '8,10,22', r = zone.dark ? 220 : 420;
+          ctx.save(); ctx.translate(px, py); ctx.globalAlpha = dark;
+          ctx.fillStyle = G.Sprite.memoGrad('dark' + moon + r, () => {
+            const grad = ctx.createRadialGradient(0, 0, 60, 0, 0, r);
+            grad.addColorStop(0, `rgba(${moon},0)`); grad.addColorStop(1, `rgba(${moon},1)`);
+            return grad;
+          });
+          ctx.fillRect(-px, -py, w, h); ctx.restore();
         }
       }
       if (G.weather) G.weather.draw(ctx, w, h); // 天候(HUDの下)

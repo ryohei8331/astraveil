@@ -448,8 +448,7 @@
               ctx.fillStyle = '#c9a0ff';
               ctx.fillText('♪', px, py - 10 + Math.sin(this.t * 2) * 4);
               ctx.globalAlpha = 1; ctx.textAlign = 'left';
-              ctx.fillStyle = 'rgba(201,160,255,.7)'; ctx.font = '9px sans-serif';
-              ctx.fillText('旋律を追う', px - 20, py + 12);
+              G.Labels.add(ctx, px, py - 36, { text: '♪ 旋律を追う', color: '#dcc0ff', size: 12, pri: 84, must: true });
             },
           });
         });

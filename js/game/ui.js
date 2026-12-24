@@ -5,6 +5,7 @@ G.ui = (() => {
     banners: [], toasts: [], chatLog: [], chatT: 6,
     worldChangeData: null, exFlash: 0, sosVisible: false,
     clickables: [], tutor: null, lagHp: null, prompt: null, worldChangeNext: [],
+    hudRects: [], // 直前に描いたHUDの場所 [x,y,w,h]。名札と吹き出しがここを避ける
   };
 
   // ---- 段階式チュートリアル(実際に操作できたら次へ) ----
@@ -172,10 +173,13 @@ G.ui = (() => {
         if (pr) { px = pr.x; py = pr.y; }
       }
       const a = Math.min(0.94, G.world.S.inkT * 0.5 + 0.3);
-      const grad = ctx.createRadialGradient(px, py, 60, px, py, 190);
-      grad.addColorStop(0, 'rgba(2,4,10,0)');
-      grad.addColorStop(1, `rgba(2,4,10,${a})`);
-      ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+      ctx.save(); ctx.translate(px, py); ctx.globalAlpha = a;
+      ctx.fillStyle = G.Sprite.memoGrad('ink', () => {
+        const grad = ctx.createRadialGradient(0, 0, 60, 0, 0, 190);
+        grad.addColorStop(0, 'rgba(2,4,10,0)'); grad.addColorStop(1, 'rgba(2,4,10,1)');
+        return grad;
+      });
+      ctx.fillRect(-px, -py, w, h); ctx.restore();
     }
     ctx.font = '11px "Hiragino Kaku Gothic ProN", sans-serif';
 
@@ -190,6 +194,8 @@ G.ui = (() => {
     ctx.beginPath(); ctx.roundRect(R - 140, T - 12, 152, touch ? 72 : 74, 12); ctx.fill();
 
     // 左上: ポートレート+HP/MP/STM/満腹(HPはダメージの残像つき)
+    S.hudRects.length = 0;
+    S.hudRects.push([L, 0, bx + bw + 30 - L, T + 78], [R - 116, 0, 116, T + 60]);
     {
       const cx2 = L + 34, cy3 = T + 38;
       ctx.fillStyle = 'rgba(10,14,24,.8)';
@@ -234,10 +240,12 @@ G.ui = (() => {
     ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(bx, hy, bw, 14);
     ctx.fillStyle = 'rgba(255,150,120,.55)';
     ctx.fillRect(bx, hy, bw * G.U.clamp(S.lagHp / p.hpMax, 0, 1), 14);
-    const hpg = ctx.createLinearGradient(bx, hy, bx, hy + 14);
     const hpc = p.hp / p.hpMax < 0.25 ? ['#ff7a6a', '#c03030'] : ['#f08080', '#c04040'];
-    hpg.addColorStop(0, hpc[0]); hpg.addColorStop(1, hpc[1]);
-    ctx.fillStyle = hpg;
+    ctx.fillStyle = G.Sprite.memoGrad('hp' + hpc[0] + hy, () => {
+      const hpg = ctx.createLinearGradient(0, hy, 0, hy + 14);
+      hpg.addColorStop(0, hpc[0]); hpg.addColorStop(1, hpc[1]);
+      return hpg;
+    });
     const hpw = bw * G.U.clamp(p.hp / p.hpMax, 0, 1);
     ctx.fillRect(bx, hy, hpw, 14);
     ctx.fillStyle = 'rgba(255,255,255,.32)'; ctx.fillRect(bx, hy, hpw, 3); // つや
@@ -338,6 +346,7 @@ G.ui = (() => {
     const boss = G.world.bossActive;
     if (boss && !boss.dead) {
       const bbw = Math.min(cwm - (cwm > 330 ? 40 : 0), 460);
+      S.hudRects.push([cxm - bbw / 2, midY - 14, bbw, 62]);
       ctx.fillStyle = boss.def.unique ? '#c9a0ff' : '#ffd0d0';
       ctx.font = 'bold 13px "Hiragino Kaku Gothic ProN", sans-serif'; ctx.textAlign = 'center';
       ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.6)';
@@ -386,6 +395,7 @@ G.ui = (() => {
       ctx.fillStyle = '#eef2f8'; ol.forEach((l, k) => ctx.fillText(l, L + 34, ty0 + k * 15));
       addClick(L + 10, leftY, ow, oh, () => G.menus.openTab('quests'));
       chipEnd = leftY + oh;
+      S.hudRects.push([L + 10, leftY, ow, oh]);
       if (cl < L + 100) flowY = Math.max(flowY, chipEnd + 6);
     }
 
@@ -466,6 +476,7 @@ G.ui = (() => {
         const bn = flowY + S.banners.length * 42, nt = Math.min(3, S.toasts.length), noteEnd = nt ? Math.max(h * 0.30, bn) + nt * 32 : bn;
         while (rows.length && (tutorOn || chB - rows.length * 15 < noteEnd)) rows.shift();
       }
+      if (rows.length) S.hudRects.push([L + 10, chB - rows.length * 15 + 2, boxW, rows.length * 15 + 4]);
       rows.forEach((c, i) => {
         const y = chB - (rows.length - 1 - i) * 15;
         ctx.fillStyle = `rgba(10,14,22,${c.alpha * 0.6})`;
@@ -485,9 +496,9 @@ G.ui = (() => {
         const inRange = G.U.dist(p.x, p.y, e.x, e.y) <= 66;
         let mx, my, fy, ms = 1;
         if (G.R3D && G.R3D.active()) {
-          const pr = G.R3D.project(e.x, e.y);
-          if (pr) { mx = pr.x; my = pr.y - 52 * Math.min(pr.scale * 1.3, 3.2); ms = Math.min(pr.scale, 2); fy = pr.y; }
-        } else { mx = e.x - G.cam.x; my = e.y - G.cam.y - 48; fy = e.y - G.cam.y; }
+          const pr = G.Labels.headOf(e); // 名札と同じ基準で頭上に置く
+          if (pr) { mx = pr.x; my = pr.y; ms = pr.s; fy = G.R3D.project(e.x, e.y).y; }
+        } else { const pr = G.Labels.headOf(e); mx = pr.x; my = pr.y; fy = e.y - G.cam.y; }
         if (mx !== undefined) {
           const bob = Math.sin(Date.now() / 180) * 4;
           ctx.fillStyle = inRange ? '#ffd75e' : 'rgba(255,215,94,.55)';
@@ -551,10 +562,12 @@ G.ui = (() => {
     if (G.input.touchMode && G.game.mode === 'play') drawTouch(ctx, w, h);
 
     // ビネット(画面端をそっと締める)
-    const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.42, w / 2, h / 2, Math.max(w, h) * 0.75);
-    vg.addColorStop(0, 'rgba(0,0,0,0)');
-    vg.addColorStop(1, 'rgba(4,8,18,.32)');
-    ctx.fillStyle = vg; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = G.Sprite.memoGrad(`vig${w}x${h}`, () => {
+      const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.42, w / 2, h / 2, Math.max(w, h) * 0.75);
+      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(4,8,18,.32)');
+      return vg;
+    });
+    ctx.fillRect(0, 0, w, h);
     // 画面フラッシュ(クリティカル・落雷)
     const fl = G.fx.flashInfo;
     if (fl.a > 0) {
@@ -639,12 +652,14 @@ G.ui = (() => {
       ctx.fillStyle = 'rgba(0,0,0,.35)';
       ctx.beginPath(); ctx.arc(b.x + 2, b.y + 3, b.r, 0, 7); ctx.fill();
       // 本体(グラデーション)
-      const grad = ctx.createRadialGradient(b.x - b.r * 0.35, b.y - b.r * 0.4, 1, b.x, b.y, b.r);
       const bright = pressed ? 1.2 : 1;
-      grad.addColorStop(0, shadeCol(c.fill, 0.32 * bright));
-      grad.addColorStop(1, shadeCol(c.fill, -0.10 / bright));
-      ctx.fillStyle = grad;
-      ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill();
+      ctx.save(); ctx.translate(b.x, b.y);
+      ctx.fillStyle = G.Sprite.memoGrad(`btn${c.fill}${b.r}_${bright}`, () => {
+        const grad = ctx.createRadialGradient(-b.r * 0.35, -b.r * 0.4, 1, 0, 0, b.r);
+        grad.addColorStop(0, shadeCol(c.fill, 0.32 * bright)); grad.addColorStop(1, shadeCol(c.fill, -0.10 / bright));
+        return grad;
+      });
+      ctx.beginPath(); ctx.arc(0, 0, b.r, 0, 7); ctx.fill(); ctx.restore();
       // 外周ハイライト
       ctx.strokeStyle = pressed ? '#ffffff' : c.ring; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.stroke();
@@ -760,6 +775,7 @@ G.ui = (() => {
       '【SOS】HP20%以下で H。フレンドが駆けつけて共闘してくれる。',
     ]),
     get chatLog() { return S.chatLog; },
+    get hudRects() { return S.hudRects; },
     get clickables() { return S.clickables; }, // いま押せる範囲(テストが読む)
   };
 })();

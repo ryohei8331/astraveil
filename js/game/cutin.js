@@ -16,8 +16,6 @@ G.cutin = (() => {
 
   // ボスの巨大ポートレート(種別ごとに手続き描画)
   const portrait = (ctx, cx, cy, R, def, t) => {
-    const col = def.color || '#8a5a44';
-    const eye = def.eyeColor || '#ff4a4a';
     ctx.save();
     ctx.translate(cx, cy);
     // 背後の禍々しいオーラ
@@ -28,64 +26,16 @@ G.cutin = (() => {
     ctx.fillStyle = ag;
     ctx.beginPath(); ctx.arc(0, 0, R * 1.6, 0, 7); ctx.fill();
     ctx.globalCompositeOperation = 'source-over';
-    const S2 = G.Sprite.shade;
-    const sh = def.shape || 'blob';
-    const grad = ctx.createRadialGradient(-R * 0.3, -R * 0.35, R * 0.1, 0, 0, R * 1.2);
-    grad.addColorStop(0, S2(col, 0.3)); grad.addColorStop(1, S2(col, -0.35));
-
-    if (sh === 'wolf' || sh === 'dragon') {
-      // 獣頭
-      ctx.fillStyle = grad;
-      ctx.beginPath(); ctx.ellipse(0, R * 0.1, R * 0.95, R * 1.05, 0, 0, 7); ctx.fill();
-      // 耳/角
-      ctx.fillStyle = S2(col, -0.15);
-      ctx.beginPath(); ctx.moveTo(-R * 0.7, -R * 0.6); ctx.lineTo(-R * 0.5, -R * 1.25); ctx.lineTo(-R * 0.2, -R * 0.55); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(R * 0.7, -R * 0.6); ctx.lineTo(R * 0.5, -R * 1.25); ctx.lineTo(R * 0.2, -R * 0.55); ctx.fill();
-      // 鼻筋
-      ctx.fillStyle = S2(col, -0.25);
-      ctx.beginPath(); ctx.ellipse(0, R * 0.6, R * 0.4, R * 0.5, 0, 0, 7); ctx.fill();
-      ctx.fillStyle = '#1a1414';
-      ctx.beginPath(); ctx.ellipse(0, R * 0.85, R * 0.18, R * 0.12, 0, 0, 7); ctx.fill();
-      // 牙
-      ctx.fillStyle = '#f4f0e8';
-      ctx.beginPath(); ctx.moveTo(-R * 0.2, R * 0.95); ctx.lineTo(-R * 0.1, R * 1.25); ctx.lineTo(0, R * 0.95); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(R * 0.2, R * 0.95); ctx.lineTo(R * 0.1, R * 1.25); ctx.lineTo(0, R * 0.95); ctx.fill();
-    } else if (sh === 'snake') {
-      ctx.fillStyle = grad;
-      ctx.beginPath(); ctx.ellipse(0, 0, R * 0.85, R * 1.1, 0, 0, 7); ctx.fill();
-      ctx.strokeStyle = '#ff6b6b'; ctx.lineWidth = R * 0.08;
-      ctx.beginPath(); ctx.moveTo(0, R * 0.9); ctx.lineTo(0, R * 1.4); ctx.moveTo(0, R * 1.4); ctx.lineTo(-R * 0.15, R * 1.55); ctx.moveTo(0, R * 1.4); ctx.lineTo(R * 0.15, R * 1.55); ctx.stroke();
-    } else if (sh === 'ghost') {
-      ctx.fillStyle = grad;
-      ctx.beginPath(); ctx.arc(0, -R * 0.1, R, Math.PI, 0); ctx.lineTo(R, R);
-      for (let i = 3; i >= -3; i--) ctx.lineTo(i * R / 3.5, R + (i % 2 ? -R * 0.15 : R * 0.15));
-      ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#2a3340'; // 兜
-      ctx.beginPath(); ctx.arc(0, -R * 0.35, R * 0.8, Math.PI * 0.95, Math.PI * 2.05); ctx.fill();
-    } else if (sh === 'lich' || sh === 'mirror') {
-      ctx.fillStyle = grad;
-      ctx.beginPath(); ctx.arc(0, 0, R * 0.95, 0, 7); ctx.fill();
-      ctx.fillStyle = S2(col, 0.4);
-      ctx.beginPath(); ctx.arc(0, -R * 0.1, R * 0.6, 0, 7); ctx.fill();
-    } else { // blob/rabbit/その他
-      ctx.fillStyle = grad;
-      ctx.beginPath(); ctx.arc(0, 0, R, 0, 7); ctx.fill();
-      if (sh === 'rabbit') {
-        ctx.fillStyle = grad;
-        for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(s * R * 0.35, -R * 1.1, R * 0.22, R * 0.75, s * 0.12, 0, 7); ctx.fill(); }
-      }
-    }
-    // 発光する眼(左右)
-    ctx.globalCompositeOperation = 'lighter';
-    const glow = 0.6 + 0.4 * Math.sin(t * 8);
-    for (const s of [-1, 1]) {
-      const ex = s * R * 0.35, ey = -R * 0.05;
-      const eg = ctx.createRadialGradient(ex, ey, 0, ex, ey, R * 0.4);
-      eg.addColorStop(0, eye); eg.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.globalAlpha = glow; ctx.fillStyle = eg;
-      ctx.beginPath(); ctx.arc(ex, ey, R * 0.4, 0, 7); ctx.fill();
-      ctx.globalAlpha = 1; ctx.fillStyle = '#fff';
-      ctx.beginPath(); ctx.arc(ex, ey, R * 0.09, 0, 7); ctx.fill();
+    // 戦場と同じ姿を大きく描く(登場演出と本体の見た目を一致させる)
+    if (def.shape === 'mirror') { // 無貌のカガミ: プレイヤーの写し身
+      ctx.translate(0, R * 1.05); ctx.scale(R / 17, R / 17);
+      const look = G.Sprite.playerLook(G.player);
+      G.Sprite.humanoid(ctx, { x: 0, y: 0, t, facing: 0.6, body: '#6a7490', skin: '#d8dce8', hair: '#8a94b8', hairStyle: 2, armor: look.armor, weapon: look.weapon });
+    } else {
+      const e = { def, defId: def.id, r: R * 0.52, x: 0, y: 0, facing: 0.35, aggro: true, state: 'idle', spawnT: t, trail: [] };
+      if (def.shape === 'snake') for (let i = 0; i < 26; i++) e.trail.push({ x: -Math.sin(i * 0.3 + t) * R * (0.35 + i * 0.02) - i * R * 0.03, y: i * R * 0.035 });
+      ctx.translate(0, R * 0.5);
+      G.Enemy.paintShape(ctx, e);
     }
     ctx.restore();
   };
@@ -142,7 +92,7 @@ G.cutin = (() => {
       ctx.fillText(def.title === '七凶星' ? '── 七 凶 星 ──' : def.title, tx, bandY - 18);
     }
     ctx.fillStyle = '#fff';
-    ctx.font = `bold ${Math.min(46, w * 0.052)}px "Hiragino Mincho ProN", serif`;
+    ctx.font = `bold ${Math.min(46, Math.max(26, w * 0.052), (w - w * 0.36 - 14) / def.name.length)}px "Hiragino Mincho ProN", serif`; // 長い名前も画面に収める
     ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,.7)';
     ctx.strokeText(def.name, tx, bandY + 20);
     const ng = ctx.createLinearGradient(tx, bandY, tx + 300, bandY);

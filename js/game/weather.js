@@ -69,25 +69,28 @@ G.weather = (() => {
     if (S.type === 'fog') {
       ctx.fillStyle = `rgba(200,210,220,${0.28 * S.intensity})`;
       ctx.fillRect(0, 0, w, h);
-      const g = ctx.createLinearGradient(0, h * 0.3, 0, h);
-      g.addColorStop(0, `rgba(210,218,228,0)`);
-      g.addColorStop(1, `rgba(210,218,228,${0.32 * S.intensity})`);
-      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      ctx.globalAlpha = S.intensity;
+      ctx.fillStyle = G.Sprite.memoGrad('fog' + h, () => {
+        const g = ctx.createLinearGradient(0, h * 0.3, 0, h);
+        g.addColorStop(0, 'rgba(210,218,228,0)'); g.addColorStop(1, 'rgba(210,218,228,.32)');
+        return g;
+      });
+      ctx.fillRect(0, 0, w, h); ctx.globalAlpha = 1;
     }
     // 稲光
     if (S.flashT > 0) { ctx.fillStyle = `rgba(230,235,255,${S.flashT * 0.7})`; ctx.fillRect(0, 0, w, h); }
     // 降雨/降雪/降灰
-    for (const q of S.parts) {
-      if (q.t === 'rain') {
-        ctx.strokeStyle = 'rgba(180,205,230,.5)'; ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.vx * 0.02, q.y - q.len); ctx.stroke();
-      } else if (q.t === 'snow') {
-        ctx.fillStyle = 'rgba(255,255,255,.85)';
-        ctx.beginPath(); ctx.arc(q.x, q.y, q.r, 0, 7); ctx.fill();
-      } else if (q.t === 'ash') {
-        ctx.fillStyle = 'rgba(80,70,66,.6)';
-        ctx.fillRect(q.x, q.y, 2, 2);
-      }
+    // 種類ごとに一筆でまとめて描く(粒の数だけ描画命令を出さない)
+    if (S.parts.length) {
+      ctx.beginPath();
+      for (const q of S.parts) if (q.t === 'rain') { ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.vx * 0.02, q.y - q.len); }
+      ctx.strokeStyle = 'rgba(200,220,240,.46)'; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.beginPath();
+      for (const q of S.parts) if (q.t === 'snow') { ctx.moveTo(q.x + q.r, q.y); ctx.arc(q.x, q.y, q.r, 0, 7); }
+      ctx.fillStyle = 'rgba(255,255,255,.88)'; ctx.fill();
+      ctx.beginPath();
+      for (const q of S.parts) if (q.t === 'ash') ctx.rect(q.x, q.y, 2.4, 2.4);
+      ctx.fillStyle = 'rgba(80,70,66,.6)'; ctx.fill();
     }
     ctx.restore();
   };

@@ -194,12 +194,17 @@ G.world = (() => {
         const bob = Math.sin(this.t * 5) * 3;
         const px = this.x - cam.x, py = this.y - cam.y + bob;
         if (this.item === 'stella') {
-          ctx.fillStyle = '#ffd75e'; ctx.strokeStyle = '#b8860b';
-          ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = 'rgba(8,6,16,.28)'; ctx.beginPath(); ctx.ellipse(px, this.y - cam.y + 7, 5.5, 2.2, 0, 0, 7); ctx.fill();
+          const w = 5.6 * Math.abs(Math.cos(this.t * 3)) + 0.9; // 回るコイン
+          ctx.fillStyle = '#ffd23e'; ctx.strokeStyle = '#7a5208'; ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.ellipse(px, py, w, 6, 0, 0, 7); ctx.fill(); ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,248,200,.9)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(px, py, w * 0.6, 3.8, 0, 2.6, 4.6); ctx.stroke();
         } else {
           const it = G.DATA.items[this.item] || {};
-          ctx.font = '14px sans-serif'; ctx.textAlign = 'center';
-          ctx.fillText(it.icon || '📦', px, py + 5); ctx.textAlign = 'left';
+          ctx.fillStyle = 'rgba(8,6,16,.28)'; ctx.beginPath(); ctx.ellipse(px, this.y - cam.y + 8, 7, 2.6, 0, 0, 7); ctx.fill();
+          ctx.fillStyle = 'rgba(255,240,180,.30)'; ctx.beginPath(); ctx.arc(px, py, 11 + Math.sin(this.t * 4), 0, 7); ctx.fill();
+          ctx.font = '15px sans-serif'; ctx.textAlign = 'center';
+          ctx.fillStyle = '#fff'; ctx.fillText(it.icon || '📦', px, py + 5); ctx.textAlign = 'left';
         }
       },
     });
@@ -392,11 +397,20 @@ G.world = (() => {
         ctx.closePath(); ctx.fill();
         ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.fillRect(px + T / 2 - 1, py + 6, 2, 8);
         break;
-      case 'w': ctx.fillStyle = '#6d5844'; ctx.fillRect(px, py, T, T);
-        ctx.fillStyle = 'rgba(0,0,0,.18)';
-        ctx.fillRect(px, py + 10, T, 2); ctx.fillRect(px, py + 22, T, 2);
-        ctx.fillRect(px + (h > .5 ? 8 : 18), py, 2, 10);
+      case 'w': {
+        const wallAt = (i, j) => W.grid[j] && W.grid[j][i] === 'w', front = !wallAt(tx, ty + 1);
+        if (front) { // 家の正面: 漆喰の壁と窓
+          ctx.fillStyle = '#e2d5bb'; ctx.fillRect(px, py, T, T);
+          ctx.fillStyle = '#6b4a30'; ctx.fillRect(px, py, T, 3); ctx.fillRect(px + 9, py + 9, 14, 13);
+          ctx.fillStyle = G.time.isNight() ? '#ffd98a' : '#7fa6c0'; ctx.fillRect(px + 11, py + 11, 4.5, 9); ctx.fillRect(px + 16.5, py + 11, 4.5, 9);
+          ctx.fillStyle = '#8f8a82'; ctx.fillRect(px, py + T - 5, T, 5);
+        } else { // 屋根
+          ctx.fillStyle = wallAt(tx, ty - 1) ? '#c0623c' : '#cf7046'; ctx.fillRect(px, py, T, T);
+          ctx.fillStyle = 'rgba(70,20,10,.22)';
+          for (let i = 0; i < 4; i++) { ctx.fillRect(px, py + i * 8 + 7, T, 1.5); for (let q = 0; q < 2; q++) ctx.fillRect(px + q * 16 + (i % 2 ? 4 : 12), py + i * 8, 1.5, 7); }
+        }
         break;
+      }
       case 'b': ctx.fillStyle = '#8a6a45'; ctx.fillRect(px, py, T, T);
         ctx.fillStyle = 'rgba(0,0,0,.2)';
         for (let i = 1; i < 4; i++) ctx.fillRect(px, py + i * 8, T, 1.5);
@@ -441,18 +455,21 @@ G.world = (() => {
 
   const draw = (ctx, cam, vw, vh) => {
     const pal = PAL[W.zone.biome] || PAL.grass;
-    const x0 = Math.max(0, Math.floor(cam.x / T)), y0 = Math.max(0, Math.floor(cam.y / T));
-    const x1 = Math.min(W.tw - 1, Math.ceil((cam.x + vw) / T)), y1 = Math.min(W.th - 1, Math.ceil((cam.y + vh) / T));
+    // 画素の境目にそろえて(継ぎ目の線を出さない)、地図の外は端の地形を続けて描く
+    const k = (ctx.canvas && ctx.canvas.width / vw) || 1, sx = Math.round(cam.x * k) / k, sy = Math.round(cam.y * k) / k;
+    const x0 = Math.floor(cam.x / T), y0 = Math.floor(cam.y / T), x1 = Math.ceil((cam.x + vw) / T), y1 = Math.ceil((cam.y + vh) / T);
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
-        drawTile(ctx, W.grid[ty][tx], tx * T - cam.x, ty * T - cam.y, tx, ty, pal);
+        drawTile(ctx, W.grid[G.U.clamp(ty, 0, W.th - 1)][G.U.clamp(tx, 0, W.tw - 1)], tx * T - sx, ty * T - sy, tx, ty, pal);
       }
     }
     // y座標ソートで前後関係
     const drawables = W.entities.filter(e => !e.dead && e.draw);
     if (G.player && !G.player.dead) drawables.push(G.player);
     drawables.sort((a, b) => (a.y + (a.zOrder || 0)) - (b.y + (b.zOrder || 0)));
+    if (G.Labels) { G.Labels.begin(vw, vh); G.Labels.at(0, 0, 1, null); }
     for (const e of drawables) e.draw(ctx, cam);
+    if (G.Labels) G.Labels.flush(ctx, vw, vh); // 名札は人物の後
   };
 
   return {

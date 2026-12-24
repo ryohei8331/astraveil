@@ -161,11 +161,7 @@
               body: '#3b6ea5', hair: '#4a3830', hairStyle: 2, weapon: 'sword',
               alpha: 0.92 + 0.08 * Math.sin(this.t * 7),
             });
-            ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
-            ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.6)';
-            ctx.strokeText(this.name, px, py - 30);
-            ctx.fillStyle = '#c9a0ff'; ctx.fillText(this.name, px, py - 30);
-            ctx.textAlign = 'left';
+            G.Labels.add(ctx, px, py - 35, { text: this.name, color: '#d8b8ff', pri: 82 });
           },
         });
         G.ui.chat(`[SYSTEM] 警告: 重複したプレイヤーIDを検出しました…… 対象: ${p.name}`);
