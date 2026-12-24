@@ -7,10 +7,11 @@ const seed = n => { rs = n; };
 Math.random = () => { rs |= 0; rs = rs + 0x6D2B79F5 | 0; let t = Math.imul(rs ^ rs >>> 15, 1 | rs); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const noop = () => { };
 const drawn = []; let capture = false;
+const broken = new Set(); // 画面に出てしまった壊れた文字(NaNなど)
 const ctxProxy = new Proxy({}, {
   get(t, p) {
     if (p === 'measureText') return s => ({ width: String(s).length * 11 });
-    if (p === 'fillText') return (s, x, y) => { if (capture) drawn.push({ s: String(s), x, y }); };
+    if (p === 'fillText') return (s, x, y) => { if (/NaN|undefined|Infinity|\[object/.test(s)) broken.add(String(s)); if (capture) drawn.push({ s: String(s), x, y }); };
     if (p === 'createLinearGradient' || p === 'createRadialGradient') return () => ({ addColorStop: noop });
     return typeof p === 'string' ? noop : undefined;
   }, set() { return true; },
@@ -297,6 +298,63 @@ section('MP切れの表示が重ならない', () => {
   const p = fresh(); arena(); let n = 0; const f = G.fx.float; G.fx.float = (x, y, s, o) => { if (/MPが尽き/.test(s)) n++; f(x, y, s, o); };
   const up = hold('magic'); for (let i = 0; i < 120; i++) { p.mp = 0; p.magicCharge = null; frames(1); } up(); G.fx.float = f;
   ok(n >= 1 && n <= 4, `2秒押しても表示は${n}回`);
+});
+
+section('全アイテム・全スキル・全ての敵で例外も壊れた数値も出ない', () => {
+  // どこかの数値が壊れていれば、その場所を返す
+  const sick = () => {
+    const p = G.player, out = [];
+    for (const k of ['x', 'y', 'hp', 'mp', 'stm', 'hunger', 'stella', 'exp', 'hpMax', 'mpMax', 'stmMax', 'facing']) if (!Number.isFinite(p[k])) out.push('p.' + k);
+    for (const [k, v] of Object.entries(p.stats)) if (!Number.isFinite(v)) out.push('stats.' + k);
+    for (const [k, v] of Object.entries(p.inventory)) if (!(v > 0)) out.push('持ち物 ' + k + '=' + v);
+    for (const e of G.world.entities) for (const k of ['x', 'y', 'hp']) if (e[k] !== undefined && !Number.isFinite(e[k])) out.push(`${e.kind}:${e.defId || ''}.${k}`);
+    if (!Number.isFinite(G.game.timeScale) || !Number.isFinite(G.cam.x + G.cam.y)) out.push('timeScale/cam');
+    return out;
+  };
+  const bad = new Set(), n0 = G.game.errorCount, l0 = logged.length;
+  const check = what => { const s = sick(); if (s.length) bad.add(what + ': ' + s.join()); if (!alive()) { bad.add(what + ': 画面が止まった'); revive(); } if (G.game.mode === 'dead') { G.player.dead = false; } G.game.modeStack = ['play']; };
+  const strong = () => { const p = fresh(); p.level = 20; for (const k in p.base) p.base[k] = 25; return p; };
+  seed(51);
+  // アイテム: 満タン時と瀕死時に、使う・装備する
+  let used = 0;
+  for (const id of Object.keys(G.DATA.items)) for (const low of [false, true]) {
+    const p = strong(); arena(); if (low) { p.hp = 1; p.mp = 0; p.hunger = 1; p.statusEf = { poison: { t: 5, dps: 3 }, bind: { t: 9 } }; }
+    p.inventory[id] = 2; target(30);
+    G.Items.use(id); push('attack'); frames(20); clear(); check('アイテム ' + id); used++;
+  }
+  // スキル: 敵がいる/いない/素手 で、2回ずつ
+  for (const k of Object.keys(G.SkillForge.TEMPLATES)) { strong(); G.SkillForge.forge(k); }
+  let cast = 0; const specs = Object.keys(G.SkillForge.TEMPLATES);
+  for (const how of ['敵あり', '敵なし', '素手']) {
+    const p = strong(); for (const k of specs) G.SkillForge.forge(k); G.SkillForge.forge('slayer', 'goblin');
+    for (const id of Object.keys(G.DATA.skills)) {
+      arena(); clear(); p.hotbar = [id, null, null, null]; if (how === '素手') p.equipment.weapon = null;
+      if (how !== '敵なし') { target(30); target(90, 20); }
+      push('skill1'); push('attack'); push('dodge'); frames(50); p.cooldowns = {}; p.mp = p.mpMax; push('skill1');
+      G.Combat.hitPlayer(20); G.Combat.hitPlayer(20, { aoe: true, label: '試験' }); frames(70); clear(); check(`スキル ${id}(${how})`); cast++;
+    }
+  }
+  // 魔法: 属性ごとに短い・ちょうど・長い
+  for (const el of Object.keys(G.Magic.ELEMENTS)) for (const n of [2, 12, 60, 130, 200]) {
+    const p = strong(); arena(); p.elements = [el]; p.element = el; target(60); target(-40); const up = hold('magic'); frames(n); up(); frames(60); clear(); check(`魔法 ${el} ${n}フレーム`);
+  }
+  // 全ての敵: 20秒いっしょに居て、殴る・魔法・スキルを混ぜる
+  const foes = Object.keys(G.DATA.enemies);
+  for (const id of foes) {
+    const p = strong(); arena(); p.hotbar = ['tengu', 'gen_painflow', null, null]; G.SkillForge.forge('painflow');
+    const e = G.world.spawnEnemy(id, p.x + 90, p.y, {});
+    for (let i = 0; i < 40; i++) {
+      p.hp = p.hpMax; p.stm = p.stmMax; p.mp = p.mpMax;
+      if (i % 5 === 3) { const up = hold('magic'); frames(30); up(); } else push(['attack', 'dodge', 'attack', 'skill1', 'skill2'][i % 5]);
+      frames(28); if (G.game.mode !== 'play') clear();
+    }
+    if (e && !e.dead) G.Combat.playerHit(e, { raw: 1e7, magic: true }); frames(30); clear(); check('敵 ' + id);
+  }
+  // メニューの全タブ
+  for (const tab of ['items', 'equip', 'stats', 'skills', 'quests', 'map', 'friends', 'system']) { strong(); G.menus.openTab(tab); frames(3); check('メニュー ' + tab); }
+  ok(!bad.size, `アイテム${used}回・スキル${cast}回・敵${foes.length}種で数値が壊れない ${[...bad].slice(0, 8).join(' / ')}`);
+  ok(G.game.errorCount === n0, `例外 ${G.game.errorCount - n0}件 ${logged.slice(l0).map(s => s.split('\n').slice(0, 2).join(' ')).slice(0, 5).join(' / ')}`);
+  ok(!broken.size, `画面に NaN や undefined が出ない ${[...broken].slice(0, 5).join(' / ')}`);
 });
 
 ok(G.game.errorCount === injected, `ゲームループ内の例外なし(想定外 ${G.game.errorCount - injected}件)`);
