@@ -96,17 +96,7 @@ G.title = (() => {
         y += 50;
       }
       btn(ctx, bx, y, bw, 46, hasAny ? '新しいキャラで始める' : 'はじめから', () => { S.step = 'server'; G.audio.sfx('ui'); }, { rec: !hasAny, bold: true }); y += 56;
-      btn(ctx, bx, y, bw, 38, '操作方法', () => {
-        G.dialog.open('操作マニュアル', [
-          '【移動】WASD / 矢印キー。スマホは画面左側をドラッグ。',
-          '【攻撃】J か 左クリック。近くの敵に自動で向き直り、連打で3段コンボ。振り中に押せば次の攻撃が予約される。',
-          '【回避】K / Shift。出始めに無敵時間があり、敵の攻撃に重ねると「見切り」が発生する。',
-          '【魔法】L を長押しでチャージ、離して発動。リングが内側の輪に重なった瞬間に離すと威力1.5倍。Uで属性切替。',
-          '【スキル】1〜4。パッシブはセットするだけで常時発動。',
-          '【その他】E: 調べる/話す(頭上に▼が出る)。M: メニュー開閉。H: HP20%以下でSOS救援。',
-          'ゲーム開始後も、画面の段階式ガイドが1つずつ教えてくれる。',
-        ]);
-      }, { size: 13 }); y += 46;
+      btn(ctx, bx, y, bw, 38, '操作方法', () => G.ui.openManual(), { size: 13 }); y += 46;
       btn(ctx, bx, y, bw, 38, 'パッチノート / お知らせ', () => G.menus.openBoard(), { size: 13 }); y += 46;
       btn(ctx, bx, y, bw, 38, 'クレジット', () => { S.step = 'credits'; }, { size: 13 });
     }
@@ -140,7 +130,7 @@ G.title = (() => {
         ctx.fillStyle = '#eef2f8'; ctx.font = 'bold 14px "Hiragino Kaku Gothic ProN", sans-serif';
         ctx.fillText(`${m.name}  Lv.${m.level}${m.clan ? '  ' + m.clan : ''}`, cx + 14, ry + 22);
         ctx.fillStyle = '#9aa3b2'; ctx.font = '10px sans-serif';
-        ctx.fillText(`${m.zone} / 討伐 ${m.kills} / 名声 ${m.fame} / ${m.playMin}分 / 前回: ${m.date}`, cx + 14, ry + 42);
+        G.ui.wrapText(ctx, `${m.zone} / 討伐 ${m.kills} / 名声 ${m.fame} / ${m.playMin}分 / 前回: ${m.date}`, cx + 14, ry + 38, cardW - 106, 13);
         // 削除ボタン
         btn(ctx, cx + cardW - 78, ry + 8, 70, 46, '削除', () => {
           if (window.confirm(`${m.name} Lv.${m.level} を削除しますか?(取り消せません)`)) {

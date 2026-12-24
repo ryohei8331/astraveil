@@ -1,105 +1,380 @@
 'use strict';
-// メニュー群: 全画面メニュー・ショップ・掲示板(パッチノート)
+// メニュー群: 全画面メニュー・ショップ・掲示板(パッチノート)・操作マニュアル
+// 画面の決まり(どの画面でも同じ):
+//   ✕ はいつも右上の同じ位置 / 一覧は入る行数を実際の余白から数え、あふれたら下の大きなページ送り
+//   品物・スキル・仲間などは押すと「説明+できること+戻る」の画面(sheet)が開く
+//   見えているボタンの形がそのまま反応する範囲。短い辺でも40px以上、重ねない
 G.menus = (() => {
-  const S = { tab: 'items', questTab: 'now', page: 0, shopNpc: null, shopMode: 'buy', boardTab: 'posts', boardPage: 0, assign: null };
+  const S = {
+    tab: 'items', questTab: 'now', sysTab: 'save', page: 0, shopNpc: null, shopMode: 'buy',
+    boardTab: 'posts', manual: null, sheet: null, metas: null,
+  };
+  const EQUIP = ['weapon', 'armor', 'acc'];
+  const USABLE = ['food', 'potion', 'scroll', 'tome', ...EQUIP];
+  const GIFT = ['food', 'material', 'potion'];
 
+  const reset = () => { S.page = 0; S.sheet = null; S.metas = null; };
+  const setTab = tab => { S.tab = tab; S.questTab = 'now'; S.sysTab = 'save'; reset(); }; // どのタブも最初の画面から始まる
   const open = () => {
-    S.tab = 'items'; S.page = 0; G.game.pushMode('menu'); G.audio.sfx('open');
+    setTab('items'); G.game.pushMode('menu'); G.audio.sfx('open');
     if (G.ui.tutorNote) G.ui.tutorNote('menu');
   };
-  const close = () => {
+  const exit = () => {
     const m = G.game.mode;
+    S.sheet = null;
     G.game.popMode(['menu', 'shop', 'board'].includes(m) ? m : undefined);
   };
-  const openShop = npcDef => { S.shopNpc = npcDef; S.shopMode = 'buy'; S.page = 0; G.game.pushMode('shop'); G.audio.sfx('open'); };
-  const openItemDetail = id => {
-    const it = G.DATA.items[id]; if (!it) return;
-    const info = [];
-    if (it.atk) info.push(`攻撃力+${it.atk}`);
-    if (it.defense) info.push(`防御+${it.defense}`);
-    if (it.hp) info.push(`HP回復+${it.hp}`);
-    if (it.mp) info.push(`MP回復+${it.mp}`);
-    if (it.hunger) info.push(`満腹度+${it.hunger}`);
-    if (it.mods) for (const k in it.mods) info.push(`${k}+${it.mods[k]}`);
-    const doIt = () => G.Items.use(id);
-    const btnLabel = ['weapon', 'armor', 'acc'].includes(it.type) ? '装備する' : '使う';
-    const usable = ['food', 'potion', 'scroll', 'tome', 'weapon', 'armor', 'acc'].includes(it.type);
-    G.dialog.open(`${it.icon || '📦'} ${it.name}`, [
-      it.desc || '',
-      info.length ? '効果: ' + info.join(' / ') : '(素材/売却用)',
-      usable ? `→ 「${btnLabel}」を実行しますか?(ダイアログを進めると実行)` : '(このアイテムは行動に使えません)',
-    ], usable ? doIt : null);
+  // ひとつ戻る(「戻る」・Esc・M)。説明を開いていれば一覧へ、一覧なら画面を閉じる。✕ はいつでも画面ごと閉じる(exit)
+  const close = () => {
+    if (S.sheet) { S.sheet = S.sheet.back; G.audio.sfx('ui'); return; }
+    exit();
   };
+  const openShop = npcDef => { S.shopNpc = npcDef; S.shopMode = 'buy'; reset(); G.game.pushMode('shop'); G.audio.sfx('open'); };
   const openTab = tab => { open(); S.tab = tab; };
-  const openBoard = () => { S.boardTab = 'posts'; S.boardPage = 0; G.game.pushMode('board'); };
+  const openBoard = () => { S.boardTab = 'posts'; S.manual = null; reset(); G.game.pushMode('board'); };
+  // lines: '【見出し】本文' の配列
+  const openManual = lines => { S.manual = lines; reset(); G.game.pushMode('board'); G.audio.sfx('open'); };
 
   // ---- 描画部品 ----
+  const F = '"Hiragino Kaku Gothic ProN", sans-serif';
+  const GREEN = '#7ee0a3', GOLD = '#ffd75e', RED = '#ff9d9d', DIM = '#a8b2c2';
+  const TAP = 40, FOOT = 50; // 押せるものの最小の高さ / ページ送りの帯
+  const memo = new Map();
+  const cached = (key, make) => {
+    if (memo.size > 600) memo.clear();
+    if (!memo.has(key)) memo.set(key, make());
+    return memo.get(key);
+  };
+  const fit = (ctx, text, max) => cached(`f${ctx.font}|${max | 0}|${text}`, () => {
+    if (ctx.measureText(text).width <= max) return text;
+    const ch = [...text];
+    while (ch.length && ctx.measureText(ch.join('') + '…').width > max) ch.pop();
+    return ch.join('') + '…';
+  });
+  const font = (ctx, size, bold) => { ctx.font = `${bold ? 'bold ' : ''}${size}px ${F}`; };
+  // 1行の文字。max を渡すと幅に収まるよう末尾を「…」にする
+  const txt = (ctx, text, x, y, o = {}) => {
+    font(ctx, o.size || 12, o.bold);
+    ctx.fillStyle = o.color || '#eef2f8'; ctx.textAlign = o.align || 'left';
+    ctx.fillText(o.max ? fit(ctx, String(text), o.max) : String(text), x, y);
+    ctx.textAlign = 'left';
+  };
+  const wrap = (ctx, text, max, size, bold) => {
+    font(ctx, size, bold);
+    return cached(`w${ctx.font}|${max | 0}|${text}`, () => G.ui.wrapLines(ctx, text, max));
+  };
+  // 折り返す文章。次の行の y を返す
+  const para = (ctx, text, x, y, max, o = {}) => {
+    const size = o.size || 12, lh = o.lh || Math.round(size * 1.45);
+    for (const l of wrap(ctx, text, max, size, o.bold)) { txt(ctx, l, x, y, { ...o, size }); y += lh; }
+    return y;
+  };
+  const card = (ctx, x, y, w, h, fill = 'rgba(255,255,255,.05)', line) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill();
+    if (line) { ctx.strokeStyle = line; ctx.lineWidth = 1; ctx.stroke(); }
+  };
   const btn = (ctx, x, y, w, h, label, fn, opt = {}) => {
     const mx = G.input.mouse.x, my = G.input.mouse.y;
-    const hov = fn && mx >= x && mx <= x + w && my >= y && my <= y + h;
+    const hov = fn && !G.input.touchMode && mx >= x && mx <= x + w && my >= y && my <= y + h;
     ctx.fillStyle = hov ? 'rgba(148,236,216,.38)'
       : opt.active ? 'rgba(148,236,216,.25)'
         : (opt.danger ? 'rgba(200,60,60,.25)' : 'rgba(255,255,255,.07)');
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, 6); ctx.fill();
-    ctx.strokeStyle = hov || opt.active ? '#94ecd8' : 'rgba(255,255,255,.25)'; ctx.lineWidth = hov ? 1.6 : 1; ctx.stroke();
-    ctx.fillStyle = opt.color || '#eef2f8';
-    ctx.font = `${opt.bold ? 'bold ' : ''}${opt.size || 12}px "Hiragino Kaku Gothic ProN", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText(label, x + w / 2, y + h / 2 + (opt.size || 12) * 0.36);
-    ctx.textAlign = 'left';
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill();
+    ctx.strokeStyle = hov || opt.active ? '#94ecd8' : opt.danger ? 'rgba(255,150,150,.55)' : 'rgba(255,255,255,.25)';
+    ctx.lineWidth = hov ? 1.6 : 1; ctx.stroke();
+    if (label) txt(ctx, label, x + w / 2, y + h / 2 + (opt.size || 13) * 0.36, { size: opt.size || 13, bold: opt.bold, color: opt.color, align: 'center', max: w - 6 });
     if (fn) G.ui.addClick(x, y, w, h, fn);
   };
+  // 外枠と寸法。全画面で共通なので ✕ の位置も共通になる
   const panel = (ctx, w, h) => {
+    G.ui.beginClicks(); // 下に隠れた画面(タイトルなど)のボタンは反応させない
+    const si = G.input.insets, aw = w - si.left - si.right, ah = h - si.top - si.bottom;
     ctx.fillStyle = 'rgba(4,6,14,.82)'; ctx.fillRect(0, 0, w, h);
-    const pw = Math.min(w - 16, 660), ph = Math.min(h - 16, 560);
-    const px = (w - pw) / 2, py = (h - ph) / 2;
+    const pw = Math.min(aw - 16, 740), ph = Math.min(ah - 16, 640);
+    const px = si.left + (aw - pw) / 2, py = si.top + (ah - ph) / 2;
     ctx.fillStyle = 'rgba(14,18,30,.97)';
     ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 12); ctx.fill();
     ctx.strokeStyle = 'rgba(148,236,216,.4)'; ctx.lineWidth = 1.5; ctx.stroke();
-    // 操作ヒント(常設)
-    ctx.fillStyle = 'rgba(200,216,235,.55)'; ctx.font = '10px "Hiragino Kaku Gothic ProN", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(G.input.touchMode ? '' : 'クリックで選択 ・ Esc / M で閉じる', px + pw / 2, py + ph + (py + ph + 14 < h ? 14 : -6));
-    ctx.textAlign = 'left';
-    return { px, py, pw, ph };
-  };
-  const pager = (ctx, px, py, pw, ph, total, per) => {
-    const pages = Math.max(1, Math.ceil(total / per));
-    if (S.page >= pages) S.page = pages - 1;
-    if (pages > 1) {
-      // 指で確実に押せる大きなページ送りボタン
-      btn(ctx, px + 12, py + ph - 50, 72, 42, '◀ 前', () => { S.page = (S.page + pages - 1) % pages; G.audio.sfx('ui'); }, { bold: true, size: 14 });
-      btn(ctx, px + 142, py + ph - 50, 72, 42, '次 ▶', () => { S.page = (S.page + 1) % pages; G.audio.sfx('ui'); }, { bold: true, size: 14 });
-      ctx.fillStyle = '#ffd75e'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(`${S.page + 1} / ${pages}`, px + 113, py + ph - 24);
-      ctx.textAlign = 'left';
+    if (!G.input.touchMode && py + ph + 14 < h) {
+      txt(ctx, 'クリックで選択 ・ Esc / M で戻る', px + pw / 2, py + ph + 14, { size: 10, color: 'rgba(200,216,235,.55)', align: 'center' });
     }
-    return S.page;
+    const wide = pw > 560, cols = wide ? 10 : 5, cw = (pw - 16 - 4 * (cols - 1)) / cols;
+    const P = { px, py, pw, ph, wide, cols, cw, bx: px + 8, bw: pw - 16, bottom: py + ph - 8 };
+    P.cellX = i => px + 8 + i * (cw + 4);
+    P.top = py + (wide ? 60 : 104); // 見出しとタブの下
+    return P;
+  };
+  const closeBtn = (ctx, P) => btn(ctx, P.cellX(P.cols - 1), P.py + 8, P.cw, TAP, P.cw >= 62 ? '✕ 閉じる' : '✕', exit, { danger: true, bold: true, size: P.cw >= 62 ? 12 : 18 });
+  // 店・掲示板の見出し+2つのタブ+✕
+  const header = (ctx, P, title, sub, tabs) => {
+    const right = P.wide && tabs ? P.cellX(5) : P.cellX(P.cols - 1);
+    txt(ctx, title, P.px + 16, P.py + (sub ? 25 : 34), { size: 15, bold: true, color: '#94ecd8', max: right - P.px - 26 });
+    if (sub) txt(ctx, sub, P.px + 16, P.py + 44, { size: 12, bold: true, color: '#ffd75e', max: right - P.px - 26 });
+    if (tabs) tabs.forEach(([label, on, fn], i) => {
+      const w = P.wide ? P.cw * 2 + 4 : (P.pw - 20) / 2;
+      const x = P.wide ? P.cellX(5 + i * 2) : P.px + 8 + i * (w + 4);
+      btn(ctx, x, P.py + (P.wide ? 8 : 54), w, TAP, label, () => { fn(); reset(); G.audio.sfx('ui'); }, { active: on, bold: on });
+    });
+    closeBtn(ctx, P);
+  };
+  const subTabs = (ctx, P, tabs, cur, pick) => {
+    const w = (P.bw - 6 * (tabs.length - 1)) / tabs.length;
+    tabs.forEach(([id, label], i) => btn(ctx, P.bx + i * (w + 6), P.top, w, TAP, label, () => { pick(id); reset(); G.audio.sfx('ui'); }, { active: cur === id, bold: cur === id }));
+    return P.top + TAP + 10;
+  };
+  const pager = (ctx, P, pages) => {
+    const y = P.bottom - 44, w = Math.min(120, P.bw * 0.32);
+    const go = d => () => { S.page = (S.page + pages + d) % pages; G.audio.sfx('ui'); };
+    btn(ctx, P.bx, y, w, 44, '◀ 前', go(-1), { bold: true, size: 14 });
+    btn(ctx, P.bx + P.bw - w, y, w, 44, '次 ▶', go(1), { bold: true, size: 14 });
+    txt(ctx, `${S.page + 1} / ${pages}`, P.bx + P.bw / 2, y + 27, { size: 14, bold: true, color: '#ffd75e', align: 'center' });
+  };
+  // 一覧。row(要素, x, y, 幅, 高さ) を入る分だけ描き、あふれたらページ送りを出す
+  const list = (ctx, P, y0, arr, rowH, row, cols = P.wide ? 2 : 1) => {
+    const rows = end => Math.max(1, Math.floor((end - y0 + 6) / rowH)) * cols;
+    let per = rows(P.bottom);
+    if (arr.length > per) per = rows(P.bottom - FOOT);
+    const pages = Math.max(1, Math.ceil(arr.length / per)), w = (P.bw - 8 * (cols - 1)) / cols;
+    if (S.page >= pages) S.page = pages - 1;
+    arr.slice(S.page * per, S.page * per + per).forEach((v, i) => row(v, P.bx + (i % cols) * (w + 8), y0 + Math.floor(i / cols) * rowH, w, rowH - 6));
+    if (pages > 1) pager(ctx, P, pages);
+  };
+  // 仲間の小さな顔(場に出ている姿と同じ色)
+  const petFace = (ctx, x, y, r, def) => {
+    ctx.fillStyle = def.color || '#8ac0e0'; ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.beginPath(); ctx.ellipse(x - r * 0.3, y - r * 0.45, r * 0.45, r * 0.28, -0.5, 0, 7); ctx.fill();
+    for (const s of [-1, 1]) {
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x + s * r * 0.38, y, r * 0.24, 0, 7); ctx.fill();
+      ctx.fillStyle = '#1c1822'; ctx.beginPath(); ctx.arc(x + s * r * 0.38, y + 0.5, r * 0.14, 0, 7); ctx.fill();
+    }
+    ctx.strokeStyle = GREEN; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y + r * 0.15, r * 0.8, 0.5, Math.PI - 0.5); ctx.stroke(); // 首輪
+  };
+  // 一覧の1行: 左の大きな面=説明を開く、右=すぐ実行するボタン(あれば)
+  const row = (ctx, x, y, w, h, o) => {
+    const aw = o.act ? 76 : 0, bw = w - (aw ? aw + 6 : 0), tx = x + (o.icon || o.face ? 44 : 14);
+    if (o.open) btn(ctx, x, y, bw, h, '', o.open, { active: o.active });
+    else card(ctx, x, y, bw, h, o.fill);
+    if (o.icon) { ctx.fillStyle = '#fff'; ctx.font = '22px sans-serif'; ctx.fillText(o.icon, x + 10, y + h / 2 + 8); }
+    if (o.face) petFace(ctx, x + 23, y + h / 2, 12, o.face);
+    let right = x + bw - 10;
+    if (o.right) { txt(ctx, o.right, right, y + 20, { size: 12, bold: true, color: o.rightColor || '#ffd75e', align: 'right' }); right -= ctx.measureText(o.right).width + 8; }
+    txt(ctx, o.title, tx, y + 20, { size: 14, bold: true, color: o.color, max: right - tx });
+    if (o.sub) txt(ctx, o.sub, tx, y + h - 11, { size: 11, color: o.subColor || '#a8b2c2', max: x + bw - 10 - tx });
+    if (o.act) btn(ctx, x + w - aw, y, aw, h, o.act, o.fn, { active: o.on !== false, bold: true, size: 14 });
+  };
+
+  // ---- 説明画面(sheet): 説明 → できること → 戻る ----
+  // build() が { icon, title, lines, acts } を返す。null なら(使い切った等)自動で一覧へ戻る
+  const openSheet = (build, back = null) => { S.sheet = { build, back }; G.audio.sfx('ui'); };
+  const drawSheet = (ctx, P, sh) => {
+    txt(ctx, sh.title, P.px + 16, P.py + 35, { size: 17, bold: true, color: '#ffd75e', max: P.cellX(P.cols - 1) - P.px - 26 });
+    closeBtn(ctx, P);
+    const run = a => () => { S.sheet = S.sheet && S.sheet.back; a.fn(); };
+    const H = 46, g = 8, n = sh.acts.length;
+    let top;
+    if (P.wide) { // 横一列。戻るはいつも右下
+      const w = Math.min(190, (P.bw - g * n) / (n + 1)), x = i => P.bx + P.bw - (n + 1 - i) * w - (n - i) * g;
+      top = P.bottom - H;
+      sh.acts.forEach((a, i) => btn(ctx, x(i), top, w, H, a.label, run(a), { active: !a.danger, danger: a.danger, bold: true, size: 14 }));
+      btn(ctx, x(n), top, w, H, '戻る', close, { size: 14 });
+    } else { // 2列+いちばん下に戻る
+      const rows = Math.ceil(n / 2), w = (P.bw - g) / 2;
+      top = P.bottom - H - rows * (H + g);
+      sh.acts.forEach((a, i) => {
+        const full = i === n - 1 && n % 2 === 1;
+        btn(ctx, P.bx + (i % 2) * (w + g), top + Math.floor(i / 2) * (H + g), full ? P.bw : w, H, a.label, run(a), { active: !a.danger, danger: a.danger, bold: true, size: 14 });
+      });
+      btn(ctx, P.bx, P.bottom - H, P.bw, H, '戻る', close, { size: 14 });
+    }
+    P.acts = top;
+    // 左に大きな絵、右に文章
+    card(ctx, P.bx + 4, P.py + 62, 60, 60, 'rgba(255,255,255,.06)', 'rgba(255,215,94,.35)');
+    if (sh.face) petFace(ctx, P.bx + 34, P.py + 92, 21, sh.face);
+    else { ctx.fillStyle = '#fff'; ctx.font = '36px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(sh.icon || '📦', P.bx + 34, P.py + 105); ctx.textAlign = 'left'; }
+    const tx = P.bx + 78;
+    const rowsAt = size => sh.lines.filter(Boolean).map(l => typeof l === 'string' ? { t: l } : l).map(l => ({ ...l, ls: wrap(ctx, l.t, P.bw - 82, size, l.bold) }));
+    const y0 = P.py + 76, avail = top - 12 - y0;
+    let size = 14, rs = rowsAt(size);
+    const need = () => rs.reduce((a, r) => a + r.ls.length * size * 1.5 + 6, 0);
+    while (need() > avail && size > 10) rs = rowsAt(--size);
+    let y = y0;
+    for (const r of rs) { for (const l of r.ls) { txt(ctx, l, tx, y, { size, bold: r.bold, color: r.color || '#d8e0ec' }); y += size * 1.5; } y += 6; }
+  };
+  // 説明画面が開いていれば描いて true
+  const sheet = (ctx, P) => {
+    while (S.sheet) {
+      const sh = S.sheet.build();
+      if (sh) { drawSheet(ctx, P, sh); return true; }
+      S.sheet = S.sheet.back;
+    }
+    return false;
+  };
+  // 通知はページ送りや「できること」のボタンの上に出す(ボタンの文字を隠さない)
+  const toasts = (ctx, P) => G.ui.drawToasts(ctx, P.px + P.pw / 2, (P.acts || P.bottom - FOOT) - 6, P.pw - 32, true);
+
+  // ---- 品物の説明 ----
+  const effects = it => {
+    const out = [];
+    if (it.atk) out.push(`攻撃力+${it.atk}`);
+    if (it.defense) out.push(`防御+${it.defense}`);
+    if (it.hunger) out.push(`満腹度+${it.hunger}`);
+    if (it.hp) out.push(`HP回復+${it.hp}`);
+    if (it.mp) out.push(`MP回復+${it.mp}`);
+    if (it.mods) for (const k in it.mods) out.push(`${k}+${it.mods[k]}`);
+    return out.join(' / ');
+  };
+  const itemLines = it => {
+    const p = G.player, ef = effects(it), out = [it.desc, ef && { t: `効果: ${ef}`, color: GREEN }];
+    if (EQUIP.includes(it.type)) {
+      const slots = it.type === 'acc' ? ['acc1', 'acc2'] : [it.type];
+      for (const s of slots) {
+        const cur = G.DATA.items[p.equipment[s]];
+        out.push({ t: `いまの${G.Items.slotName(s)}: ${cur ? `${cur.name}(${effects(cur)})` : 'なし'}`, color: DIM });
+      }
+      if (it.reqSTR) out.push({ t: `推奨STR ${it.reqSTR}(いま ${p.stats.STR})。足りないと振りが重くなる`, color: p.stats.STR < it.reqSTR ? RED : DIM });
+    } else if (it.type === 'food' || it.type === 'potion') {
+      out.push({ t: `いま: HP ${Math.ceil(p.hp)}/${p.hpMax} ・ MP ${Math.ceil(p.mp)}/${p.mpMax}`, color: DIM }, { t: `いまの満腹度: ${Math.round(p.hunger)}`, color: DIM });
+    } else if (it.type === 'scroll' && G.DATA.skills[it.skillId]) {
+      out.push({ t: G.DATA.skills[it.skillId].desc, color: DIM });
+      if (p.skillsKnown.includes(it.skillId)) out.push({ t: 'このスキルはもう修得している', color: GREEN });
+    } else if (it.type === 'tome') {
+      out.push({ t: G.Magic.ELEMENTS[it.element].desc, color: DIM });
+      if (p.elements.includes(it.element)) out.push({ t: 'この属性はもう習得している', color: GREEN });
+    } else if (it.type === 'material') out.push({ t: '店で売れる。人に贈ると喜ばれることもある', color: DIM });
+    else if (it.type === 'key') out.push({ t: '大事なもの。持っているだけで効き目がある', color: DIM });
+    return out;
+  };
+  const learned = it => (it.type === 'scroll' && G.player.skillsKnown.includes(it.skillId)) || (it.type === 'tome' && G.player.elements.includes(it.element));
+  const nearNpc = () => G.world.near(G.player.x, G.player.y, 66, e => e.kind === 'npc' && !e.dead)[0];
+  const itemSheet = id => () => {
+    const it = G.DATA.items[id], qty = G.Items.count(id);
+    if (!it || !qty) return null;
+    const acts = [], npc = G.Social.gift && GIFT.includes(it.type) && nearNpc();
+    if (USABLE.includes(it.type) && !learned(it)) acts.push({ label: EQUIP.includes(it.type) ? '装備する' : '使う', fn: () => G.Items.use(id) });
+    if (npc) acts.push({ label: '贈る', fn: () => G.Social.gift(npc, id) });
+    if (it.type !== 'key' && it.price) acts.push({ label: '捨てる', danger: true, fn: () => openSheet(discardSheet(id), { build: itemSheet(id), back: null }) });
+    return {
+      icon: it.icon, title: `${it.name} ×${qty}`, acts,
+      lines: [...itemLines(it), npc && { t: `目の前の${npc.def.name}に贈れる(好物なら好感度が大きく上がる)`, color: GREEN }],
+    };
+  };
+  const discardSheet = id => () => {
+    const it = G.DATA.items[id], qty = G.Items.count(id);
+    if (!qty) return null;
+    const drop = n => () => { G.Items.remove(id, n); G.ui.toast(`${it.name}を${n}つ捨てた`); };
+    return {
+      icon: it.icon, title: `${it.name}を捨てる`,
+      lines: [{ t: '捨てたものは戻らない。', color: RED }, `店で売れば1つ${G.U.fmt(Math.floor(it.price / 2))}ステラになる。`, `いま${qty}つ持っている。`],
+      acts: [{ label: '1つ捨てる', danger: true, fn: drop(1) }, ...(qty > 1 ? [{ label: `全部捨てる(${qty})`, danger: true, fn: drop(qty) }] : [])],
+    };
+  };
+  const equipSheet = slot => () => {
+    const it = G.DATA.items[G.player.equipment[slot]];
+    if (!it) return null;
+    const sealed = G.player.curse.sealed.includes(slot), ef = effects(it);
+    return {
+      icon: it.icon, title: it.name,
+      lines: [it.desc, ef && { t: `効果: ${ef}`, color: GREEN }, sealed ? { t: '呪印に封じられていて外せない', color: '#c9a0ff' } : { t: '付け替えるときは「アイテム」で別の装備を選ぶ', color: DIM }],
+      acts: sealed ? [] : [{ label: '外す', fn: () => G.Items.unequip(slot) }],
+    };
+  };
+
+  // ---- スキルの説明とセット ----
+  const setSlot = (i, id) => {
+    const p = G.player;
+    p.hotbar = p.hotbar.map((s, j) => j === i ? id : (s === id ? null : s)); // 同じスキルは1枠だけ
+    G.audio.sfx('open');
+    if (id) G.ui.toast(`スロット${i + 1}に「${G.DATA.skills[id].name}」をセットした`);
+  };
+  const skillSheet = id => () => {
+    const sk = G.DATA.skills[id], hb = G.player.hotbar;
+    if (!sk) return null;
+    const c = sk.cost || {}, cost = [c.mp && `MP ${c.mp}`, c.stm && `スタミナ ${c.stm}`, c.hpPct && `HPの${c.hpPct}%`, sk.cd && `再使用 ${sk.cd}秒`].filter(Boolean).join(' / ');
+    return {
+      icon: sk.icon, title: sk.name,
+      lines: [sk.desc, cost && { t: `消費: ${cost}`, color: DIM },
+        { t: sk.type === 'passive' ? 'パッシブ: スロットに入れておくだけで効く' : 'アクティブ: スロットの丸いボタンで発動', color: GREEN }],
+      acts: [0, 1, 2, 3].map(i => hb[i] === id
+        ? { label: `${i + 1}から外す`, danger: true, fn: () => { G.player.hotbar[i] = null; G.audio.sfx('ui'); } }
+        : { label: `${i + 1}にセット${G.DATA.skills[hb[i]] ? `(いま${G.DATA.skills[hb[i]].icon})` : ''}`, fn: () => setSlot(i, id) }),
+    };
+  };
+
+  // ---- 仲間モンスター ----
+  const petDef = s => G.DATA.enemies[s.defId] || { name: '?' };
+  const petName = s => petDef(s).name;
+  const petOn = s => G.Pet.active.includes(G.Pet.list.indexOf(s));
+  const petCarry = (s, out) => { // out を渡すと、その仲間と入れ替える
+    const idx = G.Pet.list.indexOf(s), rest = G.Pet.active.filter(i => G.Pet.list[i] && G.Pet.list[i] !== out);
+    if (rest.length >= G.Pet.MAX) { openSheet(swapSheet(s)); return; }
+    G.Pet.setActive([...rest, idx]); G.Pet.sync();
+    G.ui.toast(out ? `『${out.nick}』と『${s.nick}』が交代した` : `『${s.nick}』がついてくる`);
+  };
+  const petRest = s => { G.Pet.setActive(G.Pet.active.filter(i => G.Pet.list[i] !== s)); G.Pet.sync(); G.ui.toast(`『${s.nick}』は休んで待っている`); };
+  const swapSheet = s => () => ({
+    face: petDef(s), title: `『${s.nick}』を連れていく`,
+    lines: [`一緒に歩けるのは${G.Pet.MAX}体まで。だれと交代する?`],
+    acts: G.Pet.active.map(i => G.Pet.list[i]).filter(Boolean).map(o => ({ label: `${o.nick}と交代`, fn: () => petCarry(s, o) })),
+  });
+  const petSheet = s => () => {
+    if (!G.Pet.list.includes(s)) return null;
+    const on = petOn(s), me = { build: petSheet(s), back: null };
+    return {
+      face: petDef(s), title: `『${s.nick}』`,
+      lines: [petName(s), `Lv.${s.level} ・ HP ${s.hpMax} ・ 攻撃 ${s.atk}`, { t: on ? 'いま一緒に歩いている' : '休んで待っている', color: on ? GREEN : DIM }],
+      acts: [on ? { label: '休ませる', fn: () => petRest(s) } : { label: '連れていく', fn: () => petCarry(s) },
+        { label: '別れる', danger: true, fn: () => openSheet(releaseSheet(s), me) }],
+    };
+  };
+  const releaseSheet = s => () => !G.Pet.list.includes(s) ? null : ({
+    face: petDef(s), title: `『${s.nick}』と別れる`,
+    lines: [{ t: '別れた仲間は戻ってこない。', color: RED }, `${petName(s)}の『${s.nick}』と本当に別れる?`],
+    acts: [{ label: '別れる', danger: true, fn: () => { G.Pet.removeAt(G.Pet.list.indexOf(s)); G.Pet.sync(); G.ui.toast(`『${s.nick}』は野に帰っていった`); } }],
+  });
+
+  // ---- クエスト・セーブの説明 ----
+  const questSheet = id => () => {
+    const q = G.DATA.quests[id], a = G.quests.active[id];
+    if (!q || !a) return null;
+    return { icon: '📋', title: q.name, acts: [], lines: [q.stages[a.stage].text, a.n ? { t: `いま ${a.n}`, color: GREEN } : null, { t: `段階 ${a.stage + 1} / ${q.stages.length}`, color: DIM }] };
+  };
+  const metas = () => S.metas || (S.metas = [0, 1, 2].map(i => G.save.meta(i)));
+  const slotSheet = i => () => {
+    const m = metas()[i];
+    return {
+      icon: '💾', title: `スロット${i + 1}`,
+      lines: m ? [`${m.name} Lv.${m.level}`, `${m.zone}(${m.date})`, { t: '「読み込む」と、いまの場面を離れてこの記録の場面へ移る。', color: DIM }] : ['まだ何も保存されていない。'],
+      acts: [{ label: m ? '上書き保存' : 'ここに保存', fn: () => { G.save.save(i); S.metas = null; G.ui.toast(`スロット${i + 1}に保存した`); } },
+        ...(m ? [{ label: '読み込む', fn: () => { exit(); G.save.load(i); } }] : [])],
+    };
   };
 
   // ---- メインメニュー ----
   const TABS = [
     ['items', 'アイテム'], ['equip', '装備'], ['stats', 'ステータス'], ['skills', 'スキル'],
-    ['quests', 'クエスト'], ['map', '地図'], ['friends', 'フレンド'], ['system', 'システム'],
+    ['quests', 'クエスト'], ['map', '地図'], ['pets', '仲間'], ['friends', 'フレンド'], ['system', 'システム'],
   ];
 
   // ---- ワールドマップ(発見したゾーンが地図に増える+街へ旅立てる) ----
+  // x,y=横長の画面 / tx,ty=縦長の画面での位置(0〜1)。街のボタンどうし・地名が重ならない配置
   const MAP_NODES = {
-    alba_town: { x: 0.13, y: 0.50, town: [12, 14], name: 'アルバの街' },
-    alba_field: { x: 0.28, y: 0.50, name: 'アルバ平原' },
-    numano: { x: 0.28, y: 0.76, name: '泥濘の沼野' },
-    hane_forest: { x: 0.43, y: 0.50, name: '跳ねる森' },
-    brenzal_town: { x: 0.57, y: 0.50, town: [12, 8], name: 'ブレンザール' },
-    jukai: { x: 0.57, y: 0.27, name: '千枝の樹海' },
-    hisono: { x: 0.57, y: 0.09, name: '秘園', secret: true },
-    lunaria: { x: 0.73, y: 0.09, town: [12, 10], name: 'ルナリア', secret: true },
-    tenkan_peak: { x: 0.90, y: 0.09, name: '天冠の峰', secret: true },
-    crystal_cliff: { x: 0.71, y: 0.50, name: '水晶巣崖' },
-    ruins: { x: 0.71, y: 0.74, name: '星鋼の遺構' },
-    archive_layer: { x: 0.71, y: 0.92, name: 'アーカイヴ層', secret: true },
-    terce_town: { x: 0.86, y: 0.50, town: [12, 8], name: 'テルツェ' },
-    quinsia: { x: 0.86, y: 0.74, town: [5, 8], name: 'クインシア' },
-    shintan: { x: 0.86, y: 0.92, name: '深潭', secret: true },
+    alba_town: { x: 0.10, y: 0.50, tx: 0.16, ty: 1.00, town: [12, 14], name: 'アルバの街' },
+    alba_field: { x: 0.26, y: 0.50, tx: 0.52, ty: 1.00, name: 'アルバ平原' },
+    numano: { x: 0.26, y: 0.75, tx: 0.86, ty: 1.00, name: '泥濘の沼野' },
+    hane_forest: { x: 0.41, y: 0.50, tx: 0.52, ty: 0.833, name: '跳ねる森' },
+    brenzal_town: { x: 0.56, y: 0.50, tx: 0.52, ty: 0.667, town: [12, 8], name: 'ブレンザール' },
+    jukai: { x: 0.56, y: 0.25, tx: 0.16, ty: 0.667, name: '千枝の樹海' },
+    hisono: { x: 0.56, y: 0.00, tx: 0.16, ty: 0.50, name: '秘園', secret: true },
+    lunaria: { x: 0.73, y: 0.00, tx: 0.16, ty: 0.333, town: [12, 10], name: 'ルナリア', secret: true },
+    tenkan_peak: { x: 0.91, y: 0.00, tx: 0.16, ty: 0.167, name: '天冠の峰', secret: true },
+    crystal_cliff: { x: 0.72, y: 0.50, tx: 0.52, ty: 0.50, name: '水晶巣崖' },
+    ruins: { x: 0.72, y: 0.75, tx: 0.86, ty: 0.50, name: '星鋼の遺構' },
+    archive_layer: { x: 0.72, y: 1.00, tx: 0.86, ty: 0.333, name: 'アーカイヴ層', secret: true },
+    terce_town: { x: 0.89, y: 0.32, tx: 0.52, ty: 0.333, town: [12, 8], name: 'テルツェ' },
+    quinsia: { x: 0.89, y: 0.67, tx: 0.52, ty: 0.167, town: [5, 8], name: 'クインシア' },
+    shintan: { x: 0.89, y: 1.00, tx: 0.52, ty: 0.00, name: '深潭', secret: true },
   };
   const MAP_LINKS = [
     ['alba_town', 'alba_field'], ['alba_field', 'numano'], ['alba_field', 'hane_forest'],
@@ -109,475 +384,352 @@ G.menus = (() => {
     ['terce_town', 'quinsia'], ['quinsia', 'shintan'],
   ];
   const visited = id => !!G.quests.flags['visited_' + id];
-  const draw = (ctx, w, h) => {
-    const p = G.player;
-    const { px, py, pw, ph } = panel(ctx, w, h);
-    // タブ
-    const tw = pw / TABS.length;
-    TABS.forEach(([id, label], i) => {
-      btn(ctx, px + i * tw + 2, py + 8, tw - 4, 30, label, () => { S.tab = id; S.page = 0; S.assign = null; G.audio.sfx('ui'); },
-        { active: S.tab === id, size: Math.min(12, tw / label.length * 0.9) });
+  const travelSheet = id => () => {
+    const nd = MAP_NODES[id];
+    return {
+      icon: '🏘', title: nd.name, lines: [`${nd.name}へ旅立つ?`, { t: '一度訪れた街へは、いつでもすぐに移動できる。', color: DIM }],
+      acts: [{ label: '旅立つ', fn: () => { exit(); G.game.changeZone(id, nd.town[0], nd.town[1]); } }],
+    };
+  };
+
+  const drawItems = (ctx, P) => {
+    const p = G.player, npc = nearNpc();
+    txt(ctx, `所持金: ${G.U.fmt(p.stella)} ステラ`, P.bx + 4, P.top + 12, { size: 13, bold: true, color: GOLD });
+    let y = P.top + 24;
+    if (npc) {
+      const t = `目の前に${npc.def.name}。品物を開くと「贈る」が選べる`;
+      if (P.wide) txt(ctx, t, P.bx + 210, P.top + 12, { size: 11, color: GREEN, max: P.bw - 214 });
+      else { txt(ctx, t, P.bx + 4, P.top + 30, { size: 11, color: GREEN, max: P.bw - 8 }); y += 18; }
+    }
+    const entries = Object.entries(p.inventory).filter(([id]) => G.DATA.items[id]);
+    if (!entries.length) txt(ctx, '(何も持っていない)', P.bx + 8, y + 20, { color: DIM });
+    list(ctx, P, y, entries, 58, ([id, qty], x, ry, w, h) => {
+      const it = G.DATA.items[id], can = USABLE.includes(it.type) && !learned(it);
+      row(ctx, x, ry, w, h, {
+        icon: it.icon || '📦', title: `${it.name} ×${qty}`, sub: it.desc, open: () => openSheet(itemSheet(id)),
+        act: can ? (EQUIP.includes(it.type) ? '装備' : '使う') : null, fn: () => G.Items.use(id),
+      });
     });
-    btn(ctx, px + pw - 110, py + ph - 50, 98, 42, G.input.touchMode ? '✕ 閉じる' : '✕ 閉じる (M)', close, { danger: true, size: 13 });
-    const cy = py + 52;
+  };
 
-    if (S.tab === 'items') {
-      const entries = Object.entries(p.inventory);
-      const nearNpc = G.world.near(p.x, p.y, 66, e2 => e2.kind === 'npc' && !e2.dead)[0];
-      ctx.fillStyle = '#ffd75e'; ctx.font = 'bold 13px sans-serif';
-      ctx.fillText(`所持金: ${G.U.fmt(p.stella)} ステラ`, px + 16, cy);
-      if (nearNpc) {
-        ctx.fillStyle = '#7ee0a3'; ctx.font = '11px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(`目の前に ${nearNpc.def.name} — 「贈る」で好感度が上がる(好物なら大幅に)`, px + 200, cy);
-      }
-      // 行の高さと操作ボタンを大幅拡大(iPhoneでも確実に押せる)
-      const rowH = 66;
-      const per = Math.max(4, Math.floor((ph - 130) / rowH));
-      const pg = pager(ctx, px, py, pw, ph, entries.length, per);
-      entries.slice(pg * per, pg * per + per).forEach(([id, qty], i) => {
-        const it = G.DATA.items[id];
-        if (!it) return;
-        const y = cy + 14 + i * rowH;
-        // 行そのものが「詳細」ボタン(タップで説明+使う/装備の大きい確認ダイアログ)
-        btn(ctx, px + 12, y, pw - 194, rowH - 6, '', () => openItemDetail(id), { active: false, size: 12 });
-        ctx.font = '22px sans-serif'; ctx.fillText(it.icon || '📦', px + 22, y + 36);
-        ctx.fillStyle = '#eef2f8'; ctx.font = 'bold 14px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(`${it.name} ×${qty}`, px + 52, y + 22);
-        ctx.fillStyle = '#9aa3b2'; ctx.font = '10px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText((it.desc || '').slice(0, 44), px + 52, y + 42);
-        const usable = ['food', 'potion', 'scroll', 'tome', 'weapon', 'armor', 'acc'].includes(it.type);
-        // 大きく指で押せるアクションボタン(60幅→86幅×48高)
-        if (usable) {
-          const label = ['weapon', 'armor', 'acc'].includes(it.type) ? '装備' : '使う';
-          btn(ctx, px + pw - 100, y + 6, 86, rowH - 18, label, () => G.Items.use(id), { active: true, bold: true, size: 14 });
-        }
-        if (nearNpc && G.Social.gift && ['food', 'material', 'potion'].includes(it.type)) {
-          btn(ctx, px + pw - 190, y + 6, 86, rowH - 18, '贈る', () => G.Social.gift(nearNpc, id), { size: 12 });
-        }
+  const drawEquip = (ctx, P) => {
+    const p = G.player, cols = P.wide ? 2 : 1, w = (P.bw - 8 * (cols - 1)) / cols;
+    ['weapon', 'armor', 'acc1', 'acc2'].forEach((slot, i) => {
+      const it = G.DATA.items[p.equipment[slot]], sealed = p.curse.sealed.includes(slot);
+      row(ctx, P.bx + (i % cols) * (w + 8), P.top + Math.floor(i / cols) * 58, w, 52, {
+        icon: it && it.icon, title: `${G.Items.slotName(slot)}: ${it ? it.name : 'なし'}`, color: sealed ? '#c9a0ff' : it ? '#eef2f8' : DIM,
+        sub: sealed ? '呪印に封じられている' : it ? effects(it) : '「アイテム」で装備を選ぶとここに入る',
+        open: it && (() => openSheet(equipSheet(slot))), fill: sealed ? 'rgba(160,80,220,.15)' : undefined,
+        act: it && !sealed ? '外す' : null, on: false, fn: () => G.Items.unequip(slot),
       });
-      if (!entries.length) { ctx.fillStyle = '#9aa3b2'; ctx.fillText('(何も持っていない)', px + 20, cy + 40); }
-    }
+    });
+    let y = P.top + (4 / cols) * 58 + 14;
+    txt(ctx, '武器習熟(TECで成長が加速)', P.bx + 4, y, { size: 12, bold: true, color: '#94ecd8' });
+    y += 10;
+    const names = { sword: '剣', dual: '双刃', fist: '拳', spear: '槍', bow: '弓' };
+    Object.entries(p.proficiency).forEach(([k, v], i) => {
+      const x = P.bx + 4 + (i % cols) * (w + 8), ry = y + Math.floor(i / cols) * 22, bw = w - 90;
+      txt(ctx, names[k] || k, x, ry + 13, { color: '#c8d8eb' });
+      G.ui.bar(ctx, x + 36, ry + 4, bw, 10, v / 100, '#5e8fd0');
+      txt(ctx, Math.floor(v), x + 44 + bw, ry + 13, { size: 11, color: DIM });
+    });
+  };
 
-    if (S.tab === 'equip') {
-      const slots = ['weapon', 'armor', 'acc1', 'acc2'];
-      slots.forEach((slot, i) => {
-        const y = cy + i * 52;
-        const id = p.equipment[slot];
-        const it = id && G.DATA.items[id];
-        const sealed = p.curse.sealed.includes(slot);
-        ctx.fillStyle = sealed ? 'rgba(160,80,220,.15)' : 'rgba(255,255,255,.05)';
-        ctx.fillRect(px + 12, y, pw - 24, 46);
-        ctx.fillStyle = sealed ? '#c9a0ff' : '#94ecd8'; ctx.font = 'bold 12px sans-serif';
-        ctx.fillText(G.Items.slotName(slot) + (sealed ? '【呪印封鎖】' : ''), px + 20, y + 18);
-        ctx.fillStyle = '#eef2f8'; ctx.font = '13px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(it ? `${it.icon || ''}${it.name}` : '(なし)', px + 20, y + 37);
-        if (it) {
-          ctx.fillStyle = '#9aa3b2'; ctx.font = '10px sans-serif';
-          const info = [];
-          if (it.atk) info.push(`攻撃${it.atk}`);
-          if (it.defense) info.push(`防御${it.defense}`);
-          if (it.mods) for (const k in it.mods) info.push(`${k}+${it.mods[k]}`);
-          if (it.reqSTR) info.push(`推奨STR${it.reqSTR}`);
-          ctx.fillText(info.join(' / '), px + 200, y + 37);
-          if (!sealed) btn(ctx, px + pw - 76, y + 8, 56, 30, '外す', () => G.Items.unequip(slot));
-        }
-      });
-      // 武器習熟
-      ctx.fillStyle = '#94ecd8'; ctx.font = 'bold 12px sans-serif';
-      ctx.fillText('武器習熟(TECで成長が加速)', px + 16, cy + 226);
-      const wnames = { sword: '剣', dual: '双刃', fist: '拳', spear: '槍', bow: '弓' };
-      Object.entries(p.proficiency).forEach(([k, v], i) => {
-        const y = cy + 240 + i * 22;
-        ctx.fillStyle = '#c8d8eb'; ctx.font = '11px sans-serif';
-        ctx.fillText(wnames[k] || k, px + 20, y + 10);
-        G.ui.bar(ctx, px + 60, y, Math.min(220, pw - 160), 10, v / 100, '#5e8fd0');
-        ctx.fillStyle = '#9aa3b2'; ctx.fillText(Math.floor(v), px + 66 + Math.min(220, pw - 160), y + 9);
-      });
-    }
+  const drawStats = (ctx, P) => {
+    const p = G.player, st = p.stats, cols = P.wide ? 2 : 1, w = (P.bw - 8 * (cols - 1)) / cols;
+    const pts = `ステータスポイント: ${p.statPoints}`;
+    txt(ctx, pts, P.bx + P.bw - 4, P.top + 12, { size: 12, bold: true, color: p.statPoints > 0 ? GREEN : DIM, align: 'right' });
+    const ptsW = ctx.measureText(pts).width;
+    txt(ctx, `${p.name}  Lv.${p.level}`, P.bx + 4, P.top + 12, { size: 14, bold: true, max: P.bw - ptsW - 24 });
+    const rows = [
+      ['STR', '筋力: 物理攻撃・重い武器の扱い'], ['DEX', '器用: 急所率・クリ倍率'],
+      ['AGI', '敏捷: 移動速度・回避の無敵時間'], ['TEC', '技量: 習熟の速さ・MP'],
+      ['VIT', '耐久: 防御・HP・透過ダメージ軽減'], ['LUC', '幸運: クリ率・ドロップ率'],
+    ];
+    rows.forEach(([k, desc], i) => {
+      const x = P.bx + (i % cols) * (w + 8), y = P.top + 22 + Math.floor(i / cols) * 46, can = p.statPoints > 0;
+      card(ctx, x, y, w - (can ? 58 : 0), 42);
+      txt(ctx, k, x + 10, y + 18, { size: 14, bold: true, color: '#94ecd8' });
+      txt(ctx, st[k], x + 50, y + 18, { size: 14, bold: true });
+      if (st[k] !== p.base[k]) txt(ctx, `(基礎${p.base[k]})`, x + 78, y + 18, { size: 11, color: GREEN });
+      txt(ctx, desc, x + 10, y + 34, { size: 11, color: DIM, max: w - (can ? 78 : 20) });
+      if (can) btn(ctx, x + w - 52, y, 52, 42, '+', () => { p.base[k]++; p.statPoints--; G.audio.sfx('level'); }, { active: true, bold: true, size: 20 });
+    });
+    const So = G.Social, clan = So && So.clan && So.CLANS[So.clan];
+    const gline = Object.entries(p.growthGained || {}).filter(([, v]) => v > 0).map(([k, v]) => `${k}+${v}`).join(' ');
+    const info = [
+      [`クリ率 ${(5 + st.LUC * 0.2).toFixed(1)}% / クリ倍率 ×${(1.5 + st.DEX * 0.01).toFixed(2)} / 討伐数 ${p.kills}`, DIM],
+      [`呪印: ${p.curse.level ? `Lv${p.curse.level}(${p.curse.sealed.map(G.Items.slotName).join('・')}封印 / AGI+${p.curse.sealed.length * 15}%)` : 'なし'}`, p.curse.level ? '#c9a0ff' : DIM],
+      So && [`称号: 『${So.titleName()}』 名声 ${So.fame}${So.infamy ? ` / 悪名 ${So.infamy}` : ''}`, GOLD],
+      So && [`クラン: ${clan ? `${So.clan}(${clan.perk})` : '無所属(各街の勧誘担当へ)'}`, '#e0c8f0'],
+      gline && [`行動で育った分: ${gline}`, GREEN],
+    ].filter(Boolean).flatMap(([t, color]) => wrap(ctx, t, P.bw - 8, 11).map(l => [l, color]));
+    const y = P.top + 22 + (6 / cols) * 46 + 14, lh = Math.min(17, (P.bottom - y) / Math.max(1, info.length - 1));
+    info.forEach(([t, color], i) => txt(ctx, t, P.bx + 4, y + i * lh, { size: 11, color }));
+  };
 
-    if (S.tab === 'stats') {
-      const st = p.stats;
-      ctx.fillStyle = '#eef2f8'; ctx.font = 'bold 14px sans-serif';
-      ctx.fillText(`${p.name}  Lv.${p.level}`, px + 16, cy);
-      ctx.fillStyle = p.statPoints > 0 ? '#7ee0a3' : '#9aa3b2'; ctx.font = '12px sans-serif';
-      ctx.fillText(`ステータスポイント: ${p.statPoints}`, px + 200, cy);
-      const rows = [
-        ['STR', '筋力: 物理攻撃・重量武器の装備'], ['DEX', '器用: 急所率・クリ倍率'],
-        ['AGI', '敏捷: 移動速度・回避無敵時間'], ['TEC', '技量: 習熟速度・スキル上限・MP'],
-        ['VIT', '耐久: 防御・HP。低いと透過ダメージ'], ['LUC', '幸運: クリ率・ドロップ率'],
-      ];
-      rows.forEach(([k, desc], i) => {
-        const y = cy + 22 + i * 40;
-        ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(px + 12, y, pw - 24, 35);
-        ctx.fillStyle = '#94ecd8'; ctx.font = 'bold 14px sans-serif';
-        ctx.fillText(k, px + 22, y + 22);
-        ctx.fillStyle = '#eef2f8';
-        ctx.fillText(String(st[k]), px + 70, y + 22);
-        if (st[k] !== p.base[k]) {
-          ctx.fillStyle = '#7ee0a3'; ctx.font = '10px sans-serif';
-          ctx.fillText(`(基礎${p.base[k]})`, px + 95, y + 22);
-        }
-        ctx.fillStyle = '#9aa3b2'; ctx.font = '10px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(desc, px + 150, y + 22);
-        if (p.statPoints > 0) {
-          btn(ctx, px + pw - 52, y + 4, 36, 27, '+', () => {
-            p.base[k]++; p.statPoints--;
-            G.audio.sfx('level');
-          }, { active: true, bold: true });
-        }
-      });
-      const cy2 = cy + 22 + 6 * 40 + 8;
-      ctx.fillStyle = '#9aa3b2'; ctx.font = '11px sans-serif';
-      ctx.fillText(`クリ率 ${(5 + st.LUC * 0.2).toFixed(1)}% / クリ倍率 ×${(1.5 + st.DEX * 0.01).toFixed(2)} / 討伐数 ${p.kills}`, px + 16, cy2);
-      ctx.fillText(`呪印: ${p.curse.level ? `Lv${p.curse.level}(${p.curse.sealed.map(G.Items.slotName).join('・')}封印 / AGI+${p.curse.sealed.length * 15}%)` : 'なし'}`, px + 16, cy2 + 18);
-      if (G.Social) {
-        ctx.fillStyle = '#ffd75e';
-        ctx.fillText(`称号: 『${G.Social.titleName()}』 名声 ${G.Social.fame}${G.Social.infamy ? ` / 悪名 ${G.Social.infamy}` : ''}`, px + 16, cy2 + 36);
-        ctx.fillStyle = '#e0c8f0';
-        ctx.fillText(`クラン: ${G.Social.clan ? `${G.Social.clan} ${G.Social.CLANS[G.Social.clan].tag}(${G.Social.CLANS[G.Social.clan].perk})` : '無所属(各街の勧誘担当へ)'}`, px + 16, cy2 + 54);
-      }
-      const gg = p.growthGained || {};
-      const gline = Object.entries(gg).filter(([, v]) => v > 0).map(([k, v]) => `${k}+${v}`).join(' ');
-      if (gline) {
-        ctx.fillStyle = '#7ee0a3';
-        ctx.fillText(`行動成長: ${gline}(体が覚えた分)`, px + 16, cy2 + 72);
-      }
+  const drawSkills = (ctx, P) => {
+    const p = G.player, sw = (P.bw - 18) / 4;
+    txt(ctx, `修得スキル ${p.skillsKnown.length}個。押すと説明が出て、4つの枠にセットできる`, P.bx + 4, P.top + 12, { size: 11, color: DIM, max: P.bw - 8 });
+    for (let i = 0; i < 4; i++) {
+      const x = P.bx + i * (sw + 6), y = P.top + 20, sk = G.DATA.skills[p.hotbar[i]];
+      if (sk) btn(ctx, x, y, sw, 46, '', () => openSheet(skillSheet(sk.id || p.hotbar[i])), { active: true });
+      else card(ctx, x, y, sw, 46, 'rgba(255,255,255,.03)', 'rgba(255,255,255,.15)');
+      txt(ctx, i + 1, x + 6, y + 14, { size: 10, bold: true, color: GOLD });
+      if (sk) { ctx.fillStyle = '#fff'; ctx.font = '19px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(sk.icon, x + sw / 2, y + 24); ctx.textAlign = 'left'; }
+      txt(ctx, sk ? sk.name : '空き', x + sw / 2, y + (sk ? 39 : 28), { size: 10, color: sk ? '#eef2f8' : DIM, align: 'center', max: sw - 8 });
     }
+    const known = p.skillsKnown.filter(id => G.DATA.skills[id]), y = P.top + 76;
+    if (!known.length) para(ctx, 'まだスキルを覚えていない。店・宝箱・クエスト報酬の「スキル書」を使うと覚えられる。', P.bx + 4, y + 16, P.bw - 8, { color: DIM });
+    list(ctx, P, y, known, 58, (id, x, ry, w, h) => {
+      const sk = G.DATA.skills[id], at = p.hotbar.indexOf(id);
+      row(ctx, x, ry, w, h, { icon: sk.icon, title: sk.name, sub: sk.desc, right: at >= 0 ? `枠${at + 1}` : sk.type === 'passive' ? 'パッシブ' : '', rightColor: at >= 0 ? GREEN : DIM, open: () => openSheet(skillSheet(id)), active: at >= 0 });
+    });
+  };
 
-    if (S.tab === 'skills') {
-      ctx.fillStyle = '#9aa3b2'; ctx.font = '11px sans-serif';
-      ctx.fillText(`修得スキル ${p.skillsKnown.length}個 — スキル書はいつでも読める。ホットバーは4スロット(セット→スロットの順で押す)`, px + 16, cy);
-      // ホットバー
-      for (let i = 0; i < 4; i++) {
-        const x = px + 16 + i * 56;
-        const id = p.hotbar[i];
-        btn(ctx, x, cy + 10, 48, 44, id ? G.DATA.skills[id].icon : '—', () => {
-          if (S.assign) { p.hotbar[i] = S.assign; S.assign = null; G.audio.sfx('open'); }
-          else if (id) { p.hotbar[i] = null; G.audio.sfx('ui'); }
-        }, { active: !!S.assign, size: 20 });
-        ctx.fillStyle = '#9aa3b2'; ctx.font = '9px sans-serif';
-        ctx.fillText(String(i + 1), x + 2, cy + 20);
-      }
-      if (S.assign) {
-        ctx.fillStyle = '#7ee0a3'; ctx.font = '11px sans-serif';
-        ctx.fillText(`セット中: ${G.DATA.skills[S.assign].name} → スロットを選択`, px + 250, cy + 36);
-      }
-      // パネル高さに応じて可変(iPhoneでも見切れないように)
-      const rowH = 56;
-      const per = Math.max(4, Math.floor((ph - 190) / rowH));
-      const pg = pager(ctx, px, py, pw, ph, p.skillsKnown.length, per);
-      p.skillsKnown.slice(pg * per, pg * per + per).forEach((id, i) => {
-        const sk = G.DATA.skills[id];
-        const y = cy + 62 + i * rowH;
-        ctx.fillStyle = p.hotbar.includes(id) ? 'rgba(148,236,216,.10)' : 'rgba(255,255,255,.05)';
-        ctx.fillRect(px + 12, y, pw - 24, rowH - 6);
-        ctx.font = '22px sans-serif'; ctx.fillText(sk.icon, px + 22, y + 30);
-        ctx.fillStyle = '#eef2f8'; ctx.font = 'bold 13px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(`${sk.name} ${sk.type === 'passive' ? '【パッシブ】' : ''}${p.hotbar.includes(id) ? ' ⚡セット中' : ''}`, px + 54, y + 18);
-        ctx.fillStyle = '#9aa3b2'; ctx.font = '10px "Hiragino Kaku Gothic ProN", sans-serif';
-        G.ui.wrapText(ctx, sk.desc, px + 54, y + 33, pw - 180, 12);
-        btn(ctx, px + pw - 96, y + 8, 80, rowH - 22, 'セット', () => { S.assign = id; G.audio.sfx('ui'); }, { active: S.assign === id, bold: true, size: 13 });
+  const drawQuests = (ctx, P) => {
+    const y0 = subTabs(ctx, P, [['now', '次の目的'], ['records', `六つの記録 ${G.Guide.recordCount()}/6`], ['done', '達成済み']], S.questTab, id => { S.questTab = id; });
+    if (S.questTab === 'now') {
+      const nx = G.Guide.next(), dl = wrap(ctx, nx.detail, P.bw - 24, 12), nh = 34 + dl.length * 17;
+      card(ctx, P.bx, y0, P.bw, nh, 'rgba(255,215,94,.10)', 'rgba(255,215,94,.5)');
+      txt(ctx, nx.title, P.bx + 12, y0 + 21, { size: 14, bold: true, color: GOLD, max: P.bw - 24 });
+      dl.forEach((l, i) => txt(ctx, l, P.bx + 12, y0 + 41 + i * 17, { color: '#d8e0ec' }));
+      const act = Object.keys(G.quests.active).filter(id => G.DATA.quests[id]), ly = y0 + nh + 16;
+      txt(ctx, act.length ? '受注中のクエスト' : '受注中のクエストはない', P.bx + 4, ly, { size: 12, bold: true, color: '#94ecd8' });
+      list(ctx, P, ly + 8, act, 52, (id, x, y, w, h) => {
+        const q = G.DATA.quests[id], a = G.quests.active[id];
+        row(ctx, x, y, w, h, { title: q.name, color: q.ex ? '#d9bcff' : undefined, sub: q.stages[a.stage].text, right: a.n ? String(a.n) : '', open: () => openSheet(questSheet(id)) });
       });
-      if (!p.skillsKnown.length) {
-        ctx.fillStyle = '#9aa3b2'; ctx.font = '11px sans-serif';
-        ctx.fillText('(まだスキルを覚えていない。ショップや宝箱、クエスト報酬で「スキル書」を入手してください)', px + 20, cy + 90);
-      }
+    } else if (S.questTab === 'records') {
+      const rs = G.Guide.records(), all = rs.every(r => r.ok), cols = P.wide ? 2 : 1, n = Math.ceil(rs.length / cols);
+      const note = wrap(ctx, all ? '六つそろった。新月の夜に、星鋼の遺構の最深部の床を調べよう。' : '六つそろえて新月の夜に星鋼の遺構の最深部へ行くと、最後の扉が開く。', P.bw - 8, 11);
+      const rowH = Math.min(58, (P.bottom - y0 - note.length * 16 - 6) / n), w = (P.bw - 8 * (cols - 1)) / cols;
+      rs.forEach((r, i) => {
+        const x = P.bx + (i % cols) * (w + 8), y = y0 + Math.floor(i / cols) * rowH;
+        card(ctx, x, y, w, rowH - 5, r.ok ? 'rgba(126,224,163,.12)' : undefined);
+        txt(ctx, `${r.ok ? '✅' : '⬜'} ${r.name}`, x + 8, y + 16, { size: 12, bold: true, color: r.ok ? GREEN : undefined, max: w - 16 });
+        wrap(ctx, r.ok ? '記録済み' : r.how, w - 40, 11).slice(0, 2).forEach((l, k) => txt(ctx, l, x + 28, y + 31 + k * 14, { size: 11, color: DIM }));
+      });
+      note.forEach((l, i) => txt(ctx, l, P.bx + 4, y0 + n * rowH + 14 + i * 16, { size: 11, color: all ? GOLD : '#c9a0ff' }));
+    } else {
+      const ids = Object.keys(G.quests.completed).filter(id => G.DATA.quests[id]);
+      if (!ids.length) txt(ctx, 'まだない', P.bx + 8, y0 + 16, { color: DIM });
+      list(ctx, P, y0, ids, 28, (id, x, y, w) => txt(ctx, `✔ ${G.DATA.quests[id].name}`, x + 6, y + 16, { size: 13, color: G.DATA.quests[id].ex ? '#d9bcff' : '#c8d8eb', max: w - 12 }));
     }
+  };
 
-    if (S.tab === 'quests') {
-      const KG = '"Hiragino Kaku Gothic ProN", sans-serif';
-      const top = cy - 10, sw = (pw - 24 - 12) / 3;
-      [['now', '次の目的'], ['records', `六つの記録 ${G.Guide.recordCount()}/6`], ['done', '達成済み']].forEach(([id, label], i) => {
-        btn(ctx, px + 12 + i * (sw + 6), top, sw, 30, label, () => { S.questTab = id; S.page = 0; G.audio.sfx('ui'); }, { active: S.questTab === id, size: 12 });
-      });
-      const bodyY = top + 40, bodyH = py + ph - 56 - bodyY;
-      if (S.questTab === 'now') {
-        const nx = G.Guide.next();
-        ctx.font = `12px ${KG}`;
-        const dl = G.ui.wrapLines(ctx, nx.detail, pw - 48), nh = 34 + dl.length * 17;
-        ctx.fillStyle = 'rgba(255,215,94,.10)'; ctx.beginPath(); ctx.roundRect(px + 12, bodyY, pw - 24, nh, 8); ctx.fill();
-        ctx.strokeStyle = 'rgba(255,215,94,.5)'; ctx.lineWidth = 1; ctx.stroke();
-        ctx.fillStyle = '#ffd75e'; ctx.font = `bold 14px ${KG}`; ctx.fillText(nx.title, px + 24, bodyY + 21);
-        ctx.fillStyle = '#d8e0ec'; ctx.font = `12px ${KG}`; dl.forEach((l, i) => ctx.fillText(l, px + 24, bodyY + 41 + i * 17));
-        const act = Object.keys(G.quests.active).filter(id => G.DATA.quests[id]);
-        const ly = bodyY + nh + 10, rowH = 46;
-        const per = Math.max(1, Math.floor((bodyY + bodyH - ly - 14) / rowH));
-        ctx.fillStyle = '#94ecd8'; ctx.font = 'bold 12px sans-serif';
-        ctx.fillText(act.length ? '受注中のクエスト' : '受注中のクエストはない', px + 16, ly + 6);
-        const pg = pager(ctx, px, py, pw, ph, act.length, per);
-        act.slice(pg * per, pg * per + per).forEach((id, i) => {
-          const q = G.DATA.quests[id], a = G.quests.active[id], y = ly + 14 + i * rowH;
-          ctx.fillStyle = q.ex ? 'rgba(160,80,220,.16)' : 'rgba(255,255,255,.05)';
-          ctx.fillRect(px + 12, y, pw - 24, rowH - 5);
-          ctx.fillStyle = q.ex ? '#d9bcff' : '#eef2f8'; ctx.font = `bold 12px ${KG}`; ctx.fillText(q.name, px + 20, y + 16);
-          ctx.fillStyle = '#c8d8eb'; ctx.font = `11px ${KG}`;
-          const tl = G.ui.wrapLines(ctx, q.stages[a.stage].text + (a.n ? `(${a.n})` : ''), pw - 44);
-          ctx.fillText(tl[0] + (tl.length > 1 ? '…' : ''), px + 20, y + 33);
-        });
-      } else if (S.questTab === 'records') {
-        const rs = G.Guide.records(), all = rs.every(r => r.ok);
-        const cols = pw > 560 ? 2 : 1, rowH = Math.min(46, (bodyH - 34) / Math.ceil(rs.length / cols)), cw = (pw - 24) / cols;
-        rs.forEach((r, i) => {
-          const x = px + 12 + (i % cols) * cw, y = bodyY + Math.floor(i / cols) * rowH;
-          ctx.fillStyle = r.ok ? 'rgba(126,224,163,.12)' : 'rgba(255,255,255,.05)'; ctx.fillRect(x, y, cw - 4, rowH - 4);
-          ctx.fillStyle = r.ok ? '#7ee0a3' : '#eef2f8'; ctx.font = `bold 12px ${KG}`; ctx.fillText(`${r.ok ? '✅' : '⬜'} ${r.name}`, x + 8, y + 16);
-          ctx.fillStyle = '#9aa3b2'; ctx.font = `10px ${KG}`;
-          const hl = G.ui.wrapLines(ctx, r.ok ? '記録済み' : r.how, cw - 40); ctx.fillText(hl[0] + (hl.length > 1 ? '…' : ''), x + 28, y + 31);
-        });
-        ctx.fillStyle = all ? '#ffd75e' : '#c9a0ff'; ctx.font = `11px ${KG}`;
-        G.ui.wrapText(ctx, all ? '六つそろった。新月の夜に、星鋼の遺構の最深部の床を調べよう。' : '六つそろえて新月の夜に星鋼の遺構の最深部へ行くと、最後の扉が開く。',
-          px + 16, bodyY + Math.ceil(rs.length / cols) * rowH + 14, pw - 32, 15);
-      } else {
-        const ids = Object.keys(G.quests.completed).filter(id => G.DATA.quests[id]);
-        const per = Math.max(3, Math.floor(bodyH / 24)), pg = pager(ctx, px, py, pw, ph, ids.length, per);
-        ctx.font = `12px ${KG}`; ctx.fillStyle = '#c8d8eb';
-        if (!ids.length) ctx.fillText('まだない', px + 20, bodyY + 16);
-        ids.slice(pg * per, pg * per + per).forEach((id, i) => {
-          const q = G.DATA.quests[id];
-          ctx.fillStyle = q.ex ? '#d9bcff' : '#c8d8eb'; ctx.fillText(`✔ ${q.name}`, px + 20, bodyY + 16 + i * 24);
-        });
-      }
+  const drawMap = (ctx, P) => {
+    const help = wrap(ctx, '街の名前のボタンを押すと、その街へすぐ移動できる。金色の点がいまいる場所。隠された場所は、たどり着くまで地図に載らない。', P.bw - 8, 11);
+    const x0 = P.bx, y0 = P.top, mw = P.bw, mh = P.bottom - y0 - help.length * 15 - 6;
+    card(ctx, x0, y0, mw, mh, 'rgba(20,28,44,.9)', 'rgba(148,236,216,.25)');
+    txt(ctx, '開拓者の世界図(歩いた場所だけが描かれる)', x0 + 10, y0 + 16, { size: 10, color: 'rgba(148,236,216,.6)', max: mw - 20 });
+    const tw = 94, th = TAP, top = y0 + 24 + th / 2, uh = mh - 24 - th - 6;
+    const at = id => { const n = MAP_NODES[id]; return P.wide ? { x: x0 + n.x * mw, y: top + n.y * uh } : { x: x0 + n.tx * mw, y: top + n.ty * uh }; };
+    ctx.lineWidth = 2;
+    for (const [a, b] of MAP_LINKS) {
+      if (!visited(a) && !visited(b)) continue;
+      const pa = at(a), pb = at(b), both = visited(a) && visited(b);
+      ctx.strokeStyle = both ? 'rgba(200,216,235,.5)' : 'rgba(200,216,235,.15)';
+      ctx.setLineDash(both ? [] : [4, 5]);
+      ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
     }
+    ctx.setLineDash([]);
+    for (const id in MAP_NODES) {
+      const nd = MAP_NODES[id], vis = visited(id), here = G.world.zoneId === id, c = at(id);
+      if (!vis && (nd.secret || !MAP_LINKS.some(([a, b]) => (a === id && visited(b)) || (b === id && visited(a))))) continue;
+      if (nd.town && vis && !here) {
+        ctx.fillStyle = '#141c2c'; ctx.beginPath(); ctx.roundRect(c.x - tw / 2, c.y - th / 2, tw, th, 8); ctx.fill(); // 道の線を隠す
+        btn(ctx, c.x - tw / 2, c.y - th / 2, tw, th, `🏘 ${nd.name}`, () => openSheet(travelSheet(id)), { active: true, bold: true, size: 11 });
+        continue;
+      }
+      ctx.fillStyle = here ? GOLD : vis ? '#94ecd8' : 'rgba(154,163,178,.6)';
+      ctx.beginPath(); ctx.arc(c.x, c.y, here ? 7 : 5, 0, 7); ctx.fill();
+      if (here) { ctx.strokeStyle = GOLD; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(c.x, c.y, 11 + Math.sin(Date.now() / 200) * 2, 0, 7); ctx.stroke(); }
+      font(ctx, here ? 11 : 10, here); ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#111a29';
+      ctx.strokeText(vis ? nd.name : '???', c.x, c.y - (here ? 16 : 10));
+      txt(ctx, vis ? nd.name : '???', c.x, c.y - (here ? 16 : 10), { size: here ? 11 : 10, bold: here, color: here ? GOLD : vis ? '#c8d8eb' : 'rgba(154,163,178,.7)', align: 'center' });
+    }
+    help.forEach((l, i) => txt(ctx, l, P.bx + 4, y0 + mh + 16 + i * 15, { size: 11, color: DIM }));
+  };
 
-    if (S.tab === 'map') {
-      const mx0 = px + 14, my0 = cy + 6, mw = pw - 28, mh = ph - 120;
-      ctx.fillStyle = 'rgba(20,28,44,.9)';
-      ctx.beginPath(); ctx.roundRect(mx0, my0, mw, mh, 8); ctx.fill();
-      ctx.strokeStyle = 'rgba(148,236,216,.25)'; ctx.stroke();
-      ctx.fillStyle = 'rgba(148,236,216,.5)'; ctx.font = '10px sans-serif';
-      ctx.fillText('— 開拓者の記録した世界図 —(歩いた場所だけが描かれる)', mx0 + 10, my0 + 16);
-      const P = id => ({ x: mx0 + MAP_NODES[id].x * mw, y: my0 + 24 + MAP_NODES[id].y * (mh - 40) });
-      ctx.lineWidth = 2;
-      for (const [a, b] of MAP_LINKS) {
-        if (!visited(a) && !visited(b)) continue;
-        const pa = P(a), pb = P(b);
-        ctx.strokeStyle = visited(a) && visited(b) ? 'rgba(200,216,235,.5)' : 'rgba(200,216,235,.15)';
-        ctx.setLineDash(visited(a) && visited(b) ? [] : [4, 5]);
-        ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
-      }
-      ctx.setLineDash([]);
-      for (const id in MAP_NODES) {
-        const nd = MAP_NODES[id];
-        const vis = visited(id);
-        const known = vis || MAP_LINKS.some(([a, b]) => (a === id && visited(b) && !nd.secret) || (b === id && visited(a) && !nd.secret));
-        if (!known) continue;
-        const pp = P(id);
-        const here = G.world.zoneId === id;
-        if (nd.town && vis) {
-          btn(ctx, pp.x - 34, pp.y - 13, 68, 26, '', here ? null : () => {
-            if (window.confirm(`${nd.name}へ旅立ちますか?(発見済みの街へは自由に移動できる)`)) {
-              close();
-              G.game.changeZone(id, nd.town[0], nd.town[1]);
-            }
-          }, { active: here });
-          ctx.fillStyle = here ? '#ffd75e' : '#eef2f8'; ctx.font = 'bold 11px "Hiragino Kaku Gothic ProN", sans-serif';
-          ctx.textAlign = 'center'; ctx.fillText(`🏘 ${nd.name}`, pp.x, pp.y + 4); ctx.textAlign = 'left';
-        } else {
-          ctx.fillStyle = vis ? (here ? '#ffd75e' : '#94ecd8') : 'rgba(154,163,178,.6)';
-          ctx.beginPath(); ctx.arc(pp.x, pp.y, here ? 7 : 5, 0, 7); ctx.fill();
-          if (here) { ctx.strokeStyle = '#ffd75e'; ctx.beginPath(); ctx.arc(pp.x, pp.y, 11 + Math.sin(Date.now() / 200) * 2, 0, 7); ctx.stroke(); }
-          ctx.fillStyle = vis ? '#c8d8eb' : 'rgba(154,163,178,.7)';
-          ctx.font = '10px "Hiragino Kaku Gothic ProN", sans-serif'; ctx.textAlign = 'center';
-          ctx.fillText(vis ? nd.name : '???', pp.x, pp.y - 10);
-          ctx.textAlign = 'left';
-        }
-      }
-      ctx.fillStyle = '#9aa3b2'; ctx.font = '11px "Hiragino Kaku Gothic ProN", sans-serif';
-      ctx.fillText('🏘 の街をクリックするとファストトラベル。金色があなたの現在地。隠しエリアは辿り着くまで地図に載らない。', px + 16, my0 + mh + 22);
-    }
+  const drawPets = (ctx, P) => {
+    const pets = G.Pet.list;
+    txt(ctx, `同行 ${pets.filter(petOn).length}/${G.Pet.MAX} ・ 仲間 ${pets.length}/12`, P.bx + 4, P.top + 12, { size: 13, bold: true, color: GOLD });
+    const y = para(ctx, pets.length ? '同行中の仲間は一緒に戦う。12体になると新しい仲間は増やせない。' : '弱らせた敵(HPが4分の1以下)のそばで調べると、食べ物をあげて仲間にできることがある。', P.bx + 4, P.top + 30, P.bw - 8, { size: 11, color: DIM });
+    list(ctx, P, y - 4, pets, 58, (s, x, ry, w, h) => {
+      const on = petOn(s);
+      row(ctx, x, ry, w, h, {
+        face: petDef(s), title: `『${s.nick}』${petName(s)}`, right: on ? '同行中' : '休憩中', rightColor: on ? GREEN : DIM,
+        sub: `Lv.${s.level} ・ HP ${s.hpMax} ・ 攻撃 ${s.atk}`, active: on, open: () => openSheet(petSheet(s)),
+        act: on ? '休ませる' : '連れる', on: !on, fn: () => on ? petRest(s) : petCarry(s),
+      });
+    });
+  };
 
-    if (S.tab === 'friends') {
-      ctx.fillStyle = '#9aa3b2'; ctx.font = '11px "Hiragino Kaku Gothic ProN", sans-serif';
-      ctx.fillText('街で偽名の冒険者に話しかけるとフレンドが増える。HP20%以下でSOS(Hキー)を発信すると駆けつけてくれる。', px + 16, cy);
-      if (!p.friends.length) { ctx.fillText('(まだフレンドがいない…街の「+」マークの人に話しかけよう)', px + 20, cy + 30); }
-      p.friends.forEach((f, i) => {
-        const y = cy + 20 + i * 44;
-        ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(px + 12, y, pw - 24, 38);
-        ctx.fillStyle = '#7ee0a3'; ctx.font = 'bold 13px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(f.name, px + 20, y + 16);
-        ctx.fillStyle = '#9aa3b2'; ctx.font = '10px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(`${f.clan || '無所属'} / ${f.style}`, px + 20, y + 31);
-      });
-      ctx.fillStyle = p.sosCd > 0 ? '#ff6b6b' : '#7ee0a3'; ctx.font = '11px sans-serif';
-      ctx.fillText(p.sosCd > 0 ? `SOSクールダウン: あと${Math.ceil(p.sosCd)}秒` : 'SOS発信可能', px + 16, py + ph - 56);
-    }
+  const drawFriends = (ctx, P) => {
+    const p = G.player, touch = G.input.touchMode;
+    let y = para(ctx, `HPが20%以下になると${touch ? '画面上に出る「SOS発信」ボタン' : 'Hキーか「SOS発信」ボタン'}で、フレンドが助けに来る。街で「+」が付いた冒険者と話すと増える。`, P.bx + 4, P.top + 12, P.bw - 8, { size: 11, color: DIM });
+    txt(ctx, p.sosCd > 0 ? `SOS: あと${Math.ceil(p.sosCd)}秒で使える` : 'SOS: 使える', P.bx + 4, y + 2, { size: 12, bold: true, color: p.sosCd > 0 ? RED : GREEN });
+    y += 12;
+    if (!p.friends.length) txt(ctx, '(まだフレンドがいない)', P.bx + 8, y + 20, { color: DIM });
+    list(ctx, P, y, p.friends, 50, (f, x, ry, w, h) => row(ctx, x, ry, w, h, { title: f.name, color: GREEN, sub: `${f.clan || '無所属'} / ${f.style}` }));
+  };
 
-    if (S.tab === 'system') {
-      let y = cy;
-      ctx.fillStyle = '#94ecd8'; ctx.font = 'bold 13px sans-serif';
-      ctx.fillText('セーブスロット(自動保存は常時ON)', px + 16, y);
-      for (let i = 0; i < 3; i++) {
-        const yy = y + 12 + i * 46;
-        const meta = G.save.meta(i);
-        ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(px + 12, yy, pw - 24, 40);
-        ctx.fillStyle = '#eef2f8'; ctx.font = '12px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(meta ? `${meta.name} Lv.${meta.level} — ${meta.zone}(${meta.date})` : `スロット${i + 1}(空き)`, px + 22, yy + 25);
-        btn(ctx, px + pw - 160, yy + 6, 64, 28, '保存', () => { G.save.save(i); G.ui.toast(`スロット${i + 1}に保存した`); });
-        if (meta) btn(ctx, px + pw - 88, yy + 6, 64, 28, 'ロード', () => { close(); G.save.load(i); });
-      }
-      y += 12 + 3 * 46 + 16;
-      btn(ctx, px + 16, y, 140, 32, '書き出し(JSON)', () => G.save.exportJson());
-      btn(ctx, px + 166, y, 140, 32, '読み込み(JSON)', () => G.save.importJson());
-      btn(ctx, px + 316, y, 100, 32, `音: ${G.audio.enabled ? 'ON' : 'OFF'}`, () => G.audio.toggle());
-      btn(ctx, px + 166, y + 44, 140, 32, `操作ガイド: ${G.settings.showGuide !== false ? '表示' : '非表示'}`, () => {
-        G.settings.showGuide = G.settings.showGuide === false;
-        G.settings.save();
-      });
-      btn(ctx, px + 16, y + 44, 140, 32, '操作マニュアル', () => G.ui.openManual());
-      btn(ctx, px + 426, y, 130, 32, `描画: ${G.settings.render3d && G.R3D.ok ? 'HD-3D' : '2D'}`, () => {
-        if (!G.R3D.ok) { G.ui.toast('この端末はWebGL非対応のため2D固定'); return; }
-        G.settings.render3d = !G.settings.render3d;
-        G.settings.save();
-        G.R3D.invalidate();
-        G.ui.toast(G.settings.render3d ? 'HD-3D描画に切替(フォグ・昼夜ライティング有効)' : 'クラシック2D描画に切替');
-      });
-      btn(ctx, px + 426, y + 44, 130, 32, `ブルーム: ${G.settings.bloom !== false ? 'ON' : 'OFF'}`, () => {
-        G.settings.bloom = G.settings.bloom === false;
-        G.settings.save();
-        G.ui.toast(G.settings.bloom ? '発光ブルームON' : '発光ブルームOFF(軽量)');
-      });
-      // 画質プリセット
-      ctx.fillStyle = '#94ecd8'; ctx.font = 'bold 11px sans-serif';
-      ctx.fillText(`画質(現在: ${G.settings.quality || 'auto'})`, px + 16, y + 90);
-      ['low', 'medium', 'high', 'auto'].forEach((q, i) => {
-        btn(ctx, px + 16 + i * 92, y + 96, 86, 28, q === 'auto' ? '自動' : q === 'low' ? '低(軽い)' : q === 'medium' ? '中' : '高', () => {
-          if (q === 'auto') { G.settings.quality = 'auto'; G.settings.save(); G.ui.toast('画質: 自動(FPSに応じて調整)'); }
-          else G.settings.applyPreset(q);
-          G.game.reresize && G.game.reresize();
-        }, { active: (G.settings.quality || 'auto') === q, size: 11 });
-      });
-      const fps = G.game.fpsInfo ? G.game.fpsInfo() : null;
-      if (fps) {
-        ctx.fillStyle = fps.fps < 30 ? '#ff9d9d' : fps.fps < 50 ? '#ffd75e' : '#7ee0a3';
-        ctx.font = '10px sans-serif';
-        ctx.fillText(`実測 ${fps.fps.toFixed(0)}FPS(${fps.avgMs.toFixed(1)}ms)${fps.deg > 0 ? ' / 自動軽量化Lv' + fps.deg : ''}`, px + 400, y + 108);
-      }
-      y += 140;
-      btn(ctx, px + 16, y, 140, 32, 'タイトルへ戻る', () => { G.save.save('auto'); location.reload(); }, { danger: true });
-      y += 52;
-      ctx.fillStyle = '#9aa3b2'; ctx.font = '10px "Hiragino Kaku Gothic ProN", sans-serif';
-      const help = G.input.touchMode
-        ? '操作: 左側ドラッグ=移動 / ⚔=攻撃 / 💨=回避 / ✨長押し=魔法チャージ / 🔍=調べる'
-        : '操作: WASD移動 / J・クリック=攻撃 / K・Shift=回避 / L長押し=魔法 / U=属性切替 / E=調べる / 1〜4=スキル / H=SOS';
-      G.ui.wrapText(ctx, help, px + 16, y, pw - 32, 15);
-      ctx.fillStyle = 'rgba(154,163,178,.6)';
-      ctx.fillText(`ASTRAVEIL ver ${G.VERSION} — プレイ時間 ${Math.floor(p.playT / 60)}分 / 死亡 ${p.deaths}回`, px + 16, py + ph - 50);
+  const drawSystem = (ctx, P) => {
+    const y0 = subTabs(ctx, P, [['save', 'セーブ'], ['config', '設定']], S.sysTab, id => { S.sysTab = id; });
+    const cols = P.wide ? 4 : 2, w = (P.bw - 8 * (cols - 1)) / cols;
+    // ボタンを左上から順に流し込む。次の行の y を返す
+    const flowBtns = (y, items) => {
+      items.forEach(([label, fn, opt], i) => btn(ctx, P.bx + (i % cols) * (w + 8), y + Math.floor(i / cols) * 48, w, 42, label, fn, opt));
+      return y + Math.ceil(items.length / cols) * 48;
+    };
+    if (S.sysTab === 'save') {
+      txt(ctx, '自動で保存されている。スロットは手動の控え', P.bx + 4, y0 + 10, { size: 11, color: DIM, max: P.bw - 8 });
+      const sc = P.wide ? 3 : 1, sw = (P.bw - 8 * (sc - 1)) / sc;
+      metas().forEach((m, i) => row(ctx, P.bx + (i % sc) * (sw + 8), y0 + 18 + Math.floor(i / sc) * 54, sw, 48, { icon: '💾', title: m ? `${i + 1}  ${m.name} Lv.${m.level}` : `${i + 1}  空き`, color: m ? undefined : DIM, sub: m ? `${m.zone}(${m.date})` : '押すとここに保存できる', open: () => openSheet(slotSheet(i)) }));
+      flowBtns(y0 + 18 + (3 / sc) * 54 + 6, [
+        ['書き出し(JSON)', () => G.save.exportJson()],
+        ['読み込み(JSON)', () => G.save.importJson()],
+        ['タイトルへ戻る', () => { G.save.save('auto'); location.reload(); }, { danger: true }],
+      ]);
+      return;
     }
+    const st = G.settings, onoff = v => v ? 'ON' : 'OFF';
+    let y = flowBtns(y0, [
+      [`音: ${onoff(G.audio.enabled)}`, () => G.audio.toggle(), { active: G.audio.enabled }],
+      [`次の目的の案内: ${onoff(st.showGuide !== false)}`, () => { st.showGuide = st.showGuide === false; st.save(); }, { active: st.showGuide !== false }],
+      [`描画: ${st.render3d && G.R3D.ok ? 'HD-3D' : '2D'}`, () => {
+        if (!G.R3D.ok) { G.ui.toast('この端末では3D表示を使えない'); return; }
+        st.render3d = !st.render3d; st.save(); G.R3D.invalidate();
+        G.ui.toast(st.render3d ? '3D表示に切り替えた' : '2D表示に切り替えた(軽い)');
+      }, { active: st.render3d && G.R3D.ok }],
+      [`光のにじみ: ${onoff(st.bloom !== false)}`, () => { st.bloom = st.bloom === false; st.save(); G.ui.toast(st.bloom ? '光のにじみを表示する' : '光のにじみを消した(軽い)'); }, { active: st.bloom !== false }],
+      ['操作マニュアル', () => G.ui.openManual()],
+    ]);
+    const cur = st.quality || 'auto', fps = G.game.fpsInfo ? G.game.fpsInfo() : null;
+    txt(ctx, `画質${fps ? `(いま ${fps.fps.toFixed(0)}FPS${fps.deg > 0 ? '・自動で軽量化中' : ''})` : ''}`, P.bx + 4, y + 12, { size: 12, bold: true, color: '#94ecd8' });
+    const qw = (P.bw - 24) / 4;
+    [['low', '低(軽い)'], ['medium', '中'], ['high', '高'], ['auto', '自動']].forEach(([q, label], i) => btn(ctx, P.bx + i * (qw + 8), y + 20, qw, 42, label, () => {
+      if (q === 'auto') { st.quality = 'auto'; st.save(); G.ui.toast('画質: 自動(重いときだけ軽くする)'); }
+      else st.applyPreset(q);
+      if (G.game.reresize) G.game.reresize();
+    }, { active: cur === q }));
+    para(ctx, `ASTRAVEIL ver ${G.VERSION} — プレイ時間 ${Math.floor(G.player.playT / 60)}分 / 死亡 ${G.player.deaths}回`, P.bx + 4, y + 80, P.bw - 8, { size: 11, color: 'rgba(168,178,194,.7)' });
+  };
+
+  const BODY = { items: drawItems, equip: drawEquip, stats: drawStats, skills: drawSkills, quests: drawQuests, map: drawMap, pets: drawPets, friends: drawFriends, system: drawSystem };
+  const draw = (ctx, w, h) => {
+    const P = panel(ctx, w, h);
+    if (!sheet(ctx, P)) {
+      TABS.forEach(([id, label], i) => {
+        const r = P.wide || i < 4 ? 0 : 1, c = r ? i - 4 : i;
+        btn(ctx, P.cellX(c), P.py + 8 + r * (TAP + 6), P.cw, TAP, label, () => { setTab(id); G.audio.sfx('ui'); },
+          { active: S.tab === id, bold: S.tab === id, size: Math.min(12, (P.cw - 6) / label.length) });
+      });
+      closeBtn(ctx, P);
+      BODY[S.tab](ctx, P);
+    }
+    toasts(ctx, P);
   };
 
   // ---- ショップ ----
+  const price = it => Math.round(it.price * (G.Social ? G.Social.discount(S.shopNpc.id) : 1));
+  const sellable = () => Object.entries(G.player.inventory).filter(([id]) => { const it = G.DATA.items[id]; return it && it.type !== 'key' && it.price; });
+  const buy = (id, n) => {
+    const p = G.player, it = G.DATA.items[id], cost = price(it) * n;
+    if (p.stella < cost) { G.ui.toast(`ステラが足りない(あと${G.U.fmt(cost - p.stella)})`); return; }
+    p.stella -= cost;
+    G.Items.give(id, n);
+    if (G.Social) for (let i = 0; i < n; i++) G.Social.onBuy(S.shopNpc.id);
+    G.audio.sfx('coin');
+    G.ui.toast(`${it.name}を${n > 1 ? `${n}つ` : ''}買った(所持 ${G.Items.count(id)})`);
+  };
+  const sell = (id, n) => {
+    const it = G.DATA.items[id], got = Math.floor(it.price / 2) * n;
+    if (!G.Items.remove(id, n)) return;
+    G.player.stella += got;
+    G.audio.sfx('coin');
+    G.ui.toast(`${it.name}を${n > 1 ? `${n}つ` : ''}売った(+${G.U.fmt(got)} st)`);
+  };
+  const buySheet = id => () => {
+    const it = G.DATA.items[id], pr = price(it), poor = G.player.stella < pr;
+    const acts = learned(it) ? [] : [{ label: `買う(${G.U.fmt(pr)} st)`, fn: () => buy(id, 1) }];
+    if (['food', 'potion'].includes(it.type)) acts.push({ label: `5つ買う(${G.U.fmt(pr * 5)} st)`, fn: () => buy(id, 5) });
+    return {
+      icon: it.icon, title: it.name, acts,
+      lines: [...itemLines(it), { t: `値段 ${G.U.fmt(pr)} st ・ 所持金 ${G.U.fmt(G.player.stella)} st`, color: poor ? RED : GOLD }, { t: G.Items.count(id) ? `いま${G.Items.count(id)}つ持っている` : 'まだ持っていない', color: DIM }],
+    };
+  };
+  const sellSheet = id => () => {
+    const it = G.DATA.items[id], qty = G.Items.count(id), sp = Math.floor(it.price / 2);
+    if (!qty) return null;
+    return {
+      icon: it.icon, title: `${it.name} ×${qty}`,
+      lines: [...itemLines(it), { t: `1つ ${G.U.fmt(sp)} st で売れる`, color: GOLD }],
+      acts: [{ label: `1つ売る(${G.U.fmt(sp)} st)`, fn: () => sell(id, 1) }, ...(qty > 1 ? [{ label: `全部売る(${G.U.fmt(sp * qty)} st)`, fn: () => sell(id, qty) }] : [])],
+    };
+  };
   const drawShop = (ctx, w, h) => {
-    const p = G.player;
-    const def = S.shopNpc;
-    const { px, py, pw, ph } = panel(ctx, w, h);
-    ctx.fillStyle = '#94ecd8'; ctx.font = 'bold 15px "Hiragino Kaku Gothic ProN", sans-serif';
-    ctx.fillText(`${def.name} の店`, px + 16, py + 26);
-    ctx.fillStyle = '#ffd75e'; ctx.font = 'bold 12px sans-serif';
-    ctx.textAlign = 'right'; ctx.fillText(`${G.U.fmt(p.stella)} st`, px + pw - 16, py + 26); ctx.textAlign = 'left';
-    btn(ctx, px + 16, py + 38, 70, 26, '買う', () => { S.shopMode = 'buy'; S.page = 0; }, { active: S.shopMode === 'buy' });
-    btn(ctx, px + 92, py + 38, 70, 26, '売る', () => { S.shopMode = 'sell'; S.page = 0; }, { active: S.shopMode === 'sell' });
-    btn(ctx, px + pw - 48, py + 38, 32, 26, '✕', close, { danger: true });
-    const cy = py + 76;
-    if (S.shopMode === 'buy') {
-      const stock = (def.shop || []).filter(id => {
-        const it = G.DATA.items[id];
-        return it && (!it.reqFlag || G.quests.flags[it.reqFlag]);
-      });
-      const per = 6, pg = pager(ctx, px, py, pw, ph, stock.length, per);
-      const disc = G.Social ? G.Social.discount(def.id) : 1;
-      stock.slice(pg * per, pg * per + per).forEach((id, i) => {
-        const it = G.DATA.items[id];
-        const y = cy + i * 62;
-        const priceD = Math.round(it.price * disc);
-        const afford = p.stella >= priceD;
-        ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(px + 12, y, pw - 24, 56);
-        ctx.font = '18px sans-serif'; ctx.fillText(it.icon || '📦', px + 20, y + 32);
-        ctx.fillStyle = '#eef2f8'; ctx.font = 'bold 13px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(it.name + (it.reqFlag ? ' ✦' : ''), px + 48, y + 20);
-        ctx.fillStyle = '#9aa3b2'; ctx.font = '10px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText((it.desc || '').slice(0, 44), px + 48, y + 37);
-        ctx.fillStyle = afford ? '#ffd75e' : '#ff6b6b'; ctx.font = 'bold 12px sans-serif';
-        ctx.textAlign = 'right';
-        ctx.fillText(`${G.U.fmt(priceD)} st${disc < 1 ? '✨' : ''}`, px + pw - 100, y + 30);
-        ctx.textAlign = 'left';
-        btn(ctx, px + pw - 88, y + 13, 68, 30, '購入', () => {
-          if (p.stella < priceD) { G.ui.toast('ステラが足りない'); return; }
-          p.stella -= priceD;
-          G.Items.give(id, 1);
-          if (G.Social) G.Social.onBuy(def.id);
-          G.audio.sfx('coin');
-        }, { active: afford });
-      });
-    } else {
-      const sellable = Object.entries(p.inventory).filter(([id]) => {
-        const it = G.DATA.items[id];
-        return it && it.type !== 'key' && it.price;
-      });
-      const per = 6, pg = pager(ctx, px, py, pw, ph, sellable.length, per);
-      sellable.slice(pg * per, pg * per + per).forEach(([id, qty], i) => {
-        const it = G.DATA.items[id];
-        const y = cy + i * 62;
-        const sp = Math.floor(it.price / 2);
-        ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(px + 12, y, pw - 24, 56);
-        ctx.font = '18px sans-serif'; ctx.fillText(it.icon || '📦', px + 20, y + 32);
-        ctx.fillStyle = '#eef2f8'; ctx.font = 'bold 13px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(`${it.name} ×${qty}`, px + 48, y + 27);
-        ctx.fillStyle = '#ffd75e'; ctx.font = 'bold 12px sans-serif';
-        ctx.textAlign = 'right'; ctx.fillText(`${G.U.fmt(sp)} st`, px + pw - 100, y + 30); ctx.textAlign = 'left';
-        btn(ctx, px + pw - 88, y + 13, 68, 30, '売却', () => {
-          G.Items.remove(id, 1);
-          p.stella += sp;
-          G.audio.sfx('coin');
+    const p = G.player, def = S.shopNpc, P = panel(ctx, w, h);
+    if (!sheet(ctx, P)) {
+      const mode = m => () => { S.shopMode = m; };
+      header(ctx, P, `${def.name} の店`, `所持金 ${G.U.fmt(p.stella)} st`, [['買う', S.shopMode === 'buy', mode('buy')], ['売る', S.shopMode === 'sell', mode('sell')]]);
+      if (S.shopMode === 'buy') {
+        const stock = (def.shop || []).filter(id => { const it = G.DATA.items[id]; return it && (!it.reqFlag || G.quests.flags[it.reqFlag]); });
+        list(ctx, P, P.top, stock, 58, (id, x, y, rw, rh) => {
+          const it = G.DATA.items[id], pr = price(it), poor = p.stella < pr, known = learned(it);
+          row(ctx, x, y, rw, rh, {
+            icon: it.icon || '📦', title: it.name, sub: it.desc, right: known ? '修得済み' : `${G.U.fmt(pr)} st`, rightColor: known ? GREEN : poor ? '#ff6b6b' : GOLD,
+            open: () => openSheet(buySheet(id)), act: known ? null : '買う', on: !poor, fn: () => buy(id, 1),
+          });
         });
-      });
-      if (!sellable.length) { ctx.fillStyle = '#9aa3b2'; ctx.fillText('(売れるものがない)', px + 20, cy + 30); }
+      } else {
+        const arr = sellable();
+        if (!arr.length) txt(ctx, '(売れるものがない)', P.bx + 8, P.top + 24, { color: DIM });
+        list(ctx, P, P.top, arr, 58, ([id, qty], x, y, rw, rh) => {
+          const it = G.DATA.items[id];
+          row(ctx, x, y, rw, rh, { icon: it.icon || '📦', title: `${it.name} ×${qty}`, sub: it.desc, right: `${G.U.fmt(Math.floor(it.price / 2))} st`, open: () => openSheet(sellSheet(id)), act: '売る', fn: () => sell(id, 1) });
+        });
+      }
     }
+    toasts(ctx, P);
   };
 
-  // ---- 掲示板(投稿+パッチノート) ----
+  // ---- 掲示板(投稿+パッチノート)と操作マニュアル: 長い文章は画面の高さごとにページへ分ける ----
+  const flow = (ctx, key, blocks, maxW, maxH) => cached(`p${key}|${maxW | 0}|${maxH | 0}`, () => {
+    const pages = [[]]; let used = 0;
+    const next = () => { pages.push([]); used = 0; };
+    for (const b of blocks) {
+      const rows = wrap(ctx, b.head, maxW, 14, true).map(t => ({ t, h: 22, size: 14, bold: true, color: b.color }));
+      for (const body of b.body) for (const t of wrap(ctx, body, maxW - 6, 13)) rows.push({ t, h: 19, size: 13, color: '#d0dcea', dx: 6 });
+      if (used && used + rows.reduce((a, r) => a + r.h, 0) > maxH) next();
+      for (const r of rows) { if (used + r.h > maxH) next(); used += r.h; pages[pages.length - 1].push({ ...r, y: used - 6 }); }
+      used += 12;
+    }
+    return pages;
+  });
   const drawBoard = (ctx, w, h) => {
-    const fl = G.DATA.flavor;
-    const { px, py, pw, ph } = panel(ctx, w, h);
-    ctx.fillStyle = '#e8d8a0'; ctx.font = 'bold 15px "Hiragino Kaku Gothic ProN", sans-serif';
-    ctx.fillText('冒険者掲示板', px + 16, py + 26);
-    btn(ctx, px + 160, py + 10, 90, 26, '街の投稿', () => { S.boardTab = 'posts'; S.boardPage = 0; }, { active: S.boardTab === 'posts' });
-    btn(ctx, px + 258, py + 10, 110, 26, '運営パッチノート', () => { S.boardTab = 'patch'; S.boardPage = 0; }, { active: S.boardTab === 'patch' });
-    btn(ctx, px + pw - 48, py + 10, 32, 26, '✕', close, { danger: true });
-    const cy = py + 52;
-    if (!fl) return;
-    if (S.boardTab === 'posts') {
-      const per = 3;
-      const pages = Math.max(1, Math.ceil(fl.bulletinPosts.length / per));
-      const posts = fl.bulletinPosts.slice(S.boardPage * per, S.boardPage * per + per);
-      let y = cy;
-      for (const post of posts) {
-        ctx.fillStyle = 'rgba(232,216,160,.07)'; ctx.fillRect(px + 12, y, pw - 24, 4);
-        ctx.fillStyle = '#e8d8a0'; ctx.font = 'bold 13px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText('📌 ' + post.title, px + 16, y + 22);
-        ctx.fillStyle = '#c8d8eb'; ctx.font = '11px "Hiragino Kaku Gothic ProN", sans-serif';
-        y = G.ui.wrapText(ctx, post.body, px + 16, y + 42, pw - 40, 16) + 14;
-      }
-      btn(ctx, px + pw / 2 - 70, py + ph - 40, 40, 26, '◀', () => { S.boardPage = (S.boardPage + pages - 1) % pages; });
-      btn(ctx, px + pw / 2 + 30, py + ph - 40, 40, 26, '▶', () => { S.boardPage = (S.boardPage + 1) % pages; });
-      ctx.fillStyle = '#9aa3b2'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(`${S.boardPage + 1}/${pages}`, px + pw / 2, py + ph - 22); ctx.textAlign = 'left';
+    const fl = G.DATA.flavor || { bulletinPosts: [], patchNotes: [] }, P = panel(ctx, w, h);
+    let key, blocks;
+    if (S.manual) {
+      header(ctx, P, '操作マニュアル');
+      P.top = P.py + 62;
+      key = 'manual' + S.manual.length + S.manual[0];
+      blocks = S.manual.map(l => { const m = /^【(.+?)】([\s\S]*)$/.exec(l); return { head: m ? m[1] : '', body: [m ? m[2] : l], color: GOLD }; });
     } else {
-      const pn = fl.patchNotes[S.boardPage % fl.patchNotes.length];
-      ctx.fillStyle = '#94ecd8'; ctx.font = 'bold 14px sans-serif';
-      ctx.fillText(`ver ${pn.version}(${pn.date})`, px + 16, cy + 6);
-      ctx.fillStyle = '#eef2f8'; ctx.font = 'bold 12px "Hiragino Kaku Gothic ProN", sans-serif';
-      ctx.fillText(pn.title, px + 16, cy + 26);
-      ctx.fillStyle = '#c8d8eb'; ctx.font = '11px "Hiragino Kaku Gothic ProN", sans-serif';
-      let y = cy + 48;
-      for (const item of pn.items) {
-        y = G.ui.wrapText(ctx, '・' + item, px + 16, y, pw - 40, 15) + 4;
-        if (y > py + ph - 60) break;
-      }
-      const pages = fl.patchNotes.length;
-      btn(ctx, px + pw / 2 - 70, py + ph - 40, 40, 26, '◀', () => { S.boardPage = (S.boardPage + pages - 1) % pages; });
-      btn(ctx, px + pw / 2 + 30, py + ph - 40, 40, 26, '▶', () => { S.boardPage = (S.boardPage + 1) % pages; });
+      const tab = t => () => { S.boardTab = t; };
+      header(ctx, P, '冒険者掲示板', null, [['街の投稿', S.boardTab === 'posts', tab('posts')], ['運営パッチノート', S.boardTab === 'patch', tab('patch')]]);
+      key = S.boardTab;
+      blocks = S.boardTab === 'posts'
+        ? fl.bulletinPosts.map(q => ({ head: '📌 ' + q.title, body: [q.body], color: '#e8d8a0' }))
+        : fl.patchNotes.map(q => ({ head: `ver ${q.version}(${q.date}) ${q.title}`, body: q.items.map(i => '・' + i), color: '#94ecd8' }));
     }
+    const pages = flow(ctx, key, blocks, P.bw - 8, P.bottom - FOOT - P.top - 4);
+    if (S.page >= pages.length) S.page = pages.length - 1;
+    for (const r of pages[S.page]) txt(ctx, r.t, P.bx + 4 + (r.dx || 0), P.top + r.y, r);
+    if (pages.length > 1) pager(ctx, P, pages.length);
+    toasts(ctx, P);
   };
 
-  return { open, openTab, close, openShop, openBoard, draw, drawShop, drawBoard };
+  return { open, openTab, close, openShop, openBoard, openManual, draw, drawShop, drawBoard };
 })();

@@ -84,11 +84,6 @@ G.ui = (() => {
       const c = S.clickables[i];
       if (x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) { c.fn(); return true; }
     }
-    // SOSボタン
-    if (S.sosVisible && G.game.mode === 'play') {
-      const b = sosRect();
-      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) { G.game.trySOS(); return true; }
-    }
     return ['menu', 'shop', 'board', 'title', 'dead', 'namein'].includes(G.game.mode);
   };
   const dismissWorldChange = () => {
@@ -96,14 +91,10 @@ G.ui = (() => {
     G.game.popMode('worldchange');
   };
 
-  const sosRect = () => {
-    const w = G.game.vw;
-    return { x: w / 2 - 60, y: 64, w: 120, h: 34 };
-  };
-
   // ---- 更新 ----
   const update = dt => {
-    for (const arr of [S.banners, S.toasts]) {
+    const inMenu = ['menu', 'shop', 'board'].includes(G.game.mode); // 大見出しはメニューの裏に隠れるので、閉じてから見せる
+    for (const arr of inMenu ? [S.toasts] : [S.banners, S.toasts]) {
       for (let i = arr.length - 1; i >= 0; i--) { arr[i].t += dt; if (arr[i].t > arr[i].dur) arr.splice(i, 1); }
     }
     for (const c of S.chatLog) c.t += dt;
@@ -134,6 +125,25 @@ G.ui = (() => {
     ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
   };
 
+  // お知らせの短い文。up=true なら y を下端にして上へ積む(メニューの上に重ねるとき)
+  const drawToasts = (ctx, cx, y, maxW, up) => {
+    ctx.font = '12px "Hiragino Kaku Gothic ProN", sans-serif';
+    for (const t of up ? S.toasts.slice(-2).reverse() : S.toasts.slice(-3)) {
+      const a = t.t < 0.2 ? t.t / 0.2 : t.t > t.dur - 0.4 ? (t.dur - t.t) / 0.4 : 1;
+      const tl = wrapLines(ctx, t.text, Math.min(maxW - 24, 440));
+      const tw = Math.max(...tl.map(l => ctx.measureText(l).width)) + 24, th = tl.length * 17 + 10;
+      if (up) y -= th;
+      ctx.globalAlpha = G.U.clamp(a, 0, 1) * 0.97;
+      ctx.fillStyle = up ? 'rgba(24,34,54,.98)' : 'rgba(12,16,26,.85)';
+      ctx.beginPath(); ctx.roundRect(cx - tw / 2, y, tw, th, 8); ctx.fill();
+      if (up) { ctx.strokeStyle = 'rgba(255,215,94,.6)'; ctx.lineWidth = 1; ctx.stroke(); }
+      ctx.fillStyle = '#eef2f8'; ctx.textAlign = 'center';
+      tl.forEach((l, k) => ctx.fillText(l, cx, y + 18 + k * 17));
+      ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+      y += up ? -5 : th + 5;
+    }
+  };
+
   // ---- HUD描画 ----
   const draw = (ctx, w, h) => {
     const p = G.player;
@@ -154,9 +164,19 @@ G.ui = (() => {
     }
     ctx.font = '11px "Hiragino Kaku Gothic ProN", sans-serif';
 
+    // ノッチや角丸を避けた内側(L,T,R)に置く。安全域は input.layout が測ったもの
+    const touch = G.input.touchMode, si = G.input.insets, L = si.left, T = si.top, R = w - si.right;
+    const tb = a => G.input.touchButtons.find(b => b.action === a);
+
+    const bx = L + 64, bw = Math.min(200, w > h ? (R - L) * 0.28 : w * 0.34); // 自分のゲージの左端と幅
+    // 背景の木や名札に文字が埋もれないよう、左上と右上に薄い下敷きを敷く
+    ctx.fillStyle = 'rgba(8,12,22,.45)';
+    ctx.beginPath(); ctx.roundRect(L + 4, T - 12, bw + 76, p.buffs.length || p.curse.level > 0 || p.statusEf.poison || p.statusEf.bind ? 110 : 92, 12); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(R - 140, T - 12, 152, touch ? 72 : 74, 12); ctx.fill();
+
     // 左上: ポートレート+HP/MP/STM/満腹(HPはダメージの残像つき)
     {
-      const cx2 = 34, cy3 = 38;
+      const cx2 = L + 34, cy3 = T + 38;
       ctx.fillStyle = 'rgba(10,14,24,.8)';
       ctx.beginPath(); ctx.arc(cx2, cy3, 23, 0, 7); ctx.fill();
       ctx.strokeStyle = 'rgba(255,215,94,.65)'; ctx.lineWidth = 1.5; ctx.stroke();
@@ -191,87 +211,98 @@ G.ui = (() => {
       ctx.fillStyle = '#ffd75e'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
       ctx.fillText(p.level, cx2 + 16, cy3 + 19.5); ctx.textAlign = 'left';
     }
-    const bx = 64, bw = Math.min(200, w * 0.34);
     ctx.fillStyle = '#eef2f8'; ctx.font = 'bold 11px "Hiragino Kaku Gothic ProN", sans-serif';
-    ctx.fillText(p.name + (G.Social && G.Social.fameTier() > 0 ? ` 『${G.Social.titleName()}』` : ''), bx, 9);
+    ctx.fillText(p.name + (G.Social && G.Social.fameTier() > 0 ? ` 『${G.Social.titleName()}』` : ''), bx, T + 11);
     if (S.lagHp === null || S.lagHp < p.hp) S.lagHp = p.hp;
     S.lagHp += (p.hp - S.lagHp) * 0.045;
-    ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(bx, 12, bw, 14);
+    const hy = T + 14;
+    ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(bx, hy, bw, 14);
     ctx.fillStyle = 'rgba(255,150,120,.55)';
-    ctx.fillRect(bx, 12, bw * G.U.clamp(S.lagHp / p.hpMax, 0, 1), 14);
-    const hpg = ctx.createLinearGradient(bx, 12, bx, 26);
+    ctx.fillRect(bx, hy, bw * G.U.clamp(S.lagHp / p.hpMax, 0, 1), 14);
+    const hpg = ctx.createLinearGradient(bx, hy, bx, hy + 14);
     const hpc = p.hp / p.hpMax < 0.25 ? ['#ff7a6a', '#c03030'] : ['#f08080', '#c04040'];
     hpg.addColorStop(0, hpc[0]); hpg.addColorStop(1, hpc[1]);
     ctx.fillStyle = hpg;
     const hpw = bw * G.U.clamp(p.hp / p.hpMax, 0, 1);
-    ctx.fillRect(bx, 12, hpw, 14);
-    ctx.fillStyle = 'rgba(255,255,255,.32)'; ctx.fillRect(bx, 12, hpw, 3); // つや
-    ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 1; ctx.strokeRect(bx + 0.5, 12.5, bw - 1, 13);
+    ctx.fillRect(bx, hy, hpw, 14);
+    ctx.fillStyle = 'rgba(255,255,255,.32)'; ctx.fillRect(bx, hy, hpw, 3); // つや
+    ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 1; ctx.strokeRect(bx + 0.5, hy + 0.5, bw - 1, 13);
     ctx.fillStyle = '#fff'; ctx.font = '11px "Hiragino Kaku Gothic ProN", sans-serif';
-    ctx.fillText(`HP ${Math.ceil(p.hp)}/${p.hpMax}`, bx + 5, 23);
-    bar(ctx, bx, 28, bw * 0.85, 9, p.mp / p.mpMax, '#5e8fd0');
-    ctx.fillStyle = '#cfe0ff'; ctx.font = '8px sans-serif'; ctx.fillText(`MP ${Math.ceil(p.mp)}`, bx + 4, 35.5);
-    bar(ctx, bx, 39, bw * 0.75, 9, p.stm / p.stmMax, p.hunger <= 20 ? '#8a8a4a' : '#6fbf5e');
-    ctx.fillStyle = '#dfffcf'; ctx.fillText(`STM ${Math.ceil(p.stm)}`, bx + 4, 46.5);
+    ctx.fillText(`HP ${Math.ceil(p.hp)}/${p.hpMax}`, bx + 5, hy + 11);
+    bar(ctx, bx, T + 30, bw * 0.85, 10, p.mp / p.mpMax, '#5e8fd0');
+    ctx.fillStyle = '#e4eeff'; ctx.font = '9px sans-serif'; ctx.fillText(`MP ${Math.ceil(p.mp)}`, bx + 5, T + 38.5);
+    bar(ctx, bx, T + 42, bw * 0.75, 10, p.stm / p.stmMax, p.hunger <= 20 ? '#8a8a4a' : '#6fbf5e');
+    ctx.fillStyle = '#eaffdf'; ctx.fillText(`STM ${Math.ceil(p.stm)}`, bx + 5, T + 50.5);
     // 満腹度
     ctx.font = '11px sans-serif';
-    ctx.fillText('🍖', bx + bw * 0.75 + 8, 48);
+    ctx.fillText('🍖', bx + bw * 0.75 + 8, T + 51);
     ctx.fillStyle = p.hunger <= 20 ? '#ff6b6b' : '#e8d8a0';
-    ctx.fillText(`${p.hunger}`, bx + bw * 0.75 + 24, 48);
+    ctx.fillText(`${Math.round(p.hunger)}`, bx + bw * 0.75 + 24, T + 51);
     // レベル・EXP
     ctx.fillStyle = '#ffd75e'; ctx.font = 'bold 12px sans-serif';
-    ctx.fillText(`Lv.${p.level}`, bx, 64);
+    ctx.fillText(`Lv.${p.level}`, bx, T + 67);
     const need = 20 + p.level * p.level * 8;
-    bar(ctx, bx + 38, 56, bw - 38, 5, p.exp / need, '#c8a832');
+    bar(ctx, bx + 38, T + 58, bw - 38, 5, p.exp / need, '#c8a832');
     if (p.statPoints > 0) {
       ctx.fillStyle = '#7ee0a3'; ctx.font = '10px sans-serif';
-      ctx.fillText(`ステP+${p.statPoints} (Mでメニュー)`, bx + 38, 70);
+      ctx.fillText(`強化ポイント+${p.statPoints} (${touch ? '☰' : 'M'})`, bx + 38, T + 74);
     }
-    // バフ・呪印アイコン
+    // バフ・呪印・状態異常(1列に並べる)
     let ix = bx;
-    ctx.font = '13px sans-serif';
+    ctx.font = '13px sans-serif'; ctx.fillStyle = '#fff';
     for (const b of p.buffs) {
       const sk = G.DATA.skills[b.id];
-      ctx.fillText(sk ? sk.icon : '✦', ix, 86);
-      ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fillRect(ix, 89, 14 * (b.t / b.dur), 2);
+      ctx.fillText(sk ? sk.icon : '✦', ix, T + 91);
+      ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fillRect(ix, T + 94, 14 * (b.t / b.dur), 2);
       ctx.fillStyle = '#fff';
       ix += 20;
     }
     if (p.curse.level > 0) {
       ctx.fillStyle = '#c9a0ff';
-      ctx.fillText('呪', ix, 86);
-      ctx.font = '8px sans-serif'; ctx.fillText('×' + p.curse.level, ix + 12, 86);
+      ctx.fillText('呪', ix, T + 91);
+      ctx.font = '8px sans-serif'; ctx.fillText('×' + p.curse.level, ix + 13, T + 91);
+      ix += 28;
     }
-    // 状態異常
-    ctx.font = '11px sans-serif'; let sx = bx;
-    if (p.statusEf.poison) { ctx.fillStyle = '#a3e07e'; ctx.fillText('毒', sx, 100); sx += 16; }
-    if (p.statusEf.bind) { ctx.fillStyle = '#7ee0a3'; ctx.fillText('縛', sx, 100); sx += 16; }
+    ctx.font = 'bold 12px sans-serif';
+    if (p.statusEf.poison) { ctx.fillStyle = '#a3e07e'; ctx.fillText('毒', ix, T + 91); ix += 18; }
+    if (p.statusEf.bind) { ctx.fillStyle = '#7ee0a3'; ctx.fillText('縛', ix, T + 91); ix += 18; }
 
-    // 右上: 時刻・月齢・日数・所持金
+    // 右上: 時刻・月齢・日数・所持金(タッチではメニューボタンの左に置く)
     ctx.textAlign = 'right';
     ctx.fillStyle = '#eef2f8'; ctx.font = '12px sans-serif';
     const moonIcons = ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'];
-    ctx.fillText(`${moonIcons[G.time.moonPhase()]} ${G.time.clock()}  ${G.time.S.day}日目`, w - 14, 24);
+    ctx.fillText(`${moonIcons[G.time.moonPhase()]} ${G.time.clock()}  ${G.time.S.day}日目`, R - 14, T + 24);
     if (G.time.isNight()) {
       ctx.fillStyle = '#dce1ff'; ctx.font = '10px sans-serif';
-      ctx.fillText(`${G.time.moonName()}の夜`, w - 14, 38);
+      ctx.fillText(`${G.time.moonName()}の夜`, R - 14, T + 38);
     }
+    const mb = touch && tb('menu');
     ctx.fillStyle = '#ffd75e'; ctx.font = 'bold 12px sans-serif';
-    ctx.fillText(`${G.U.fmt(p.stella)} st`, w - 14, 54);
+    ctx.fillText(`${G.U.fmt(p.stella)} st`, mb ? mb.x - mb.r - 8 : R - 14, T + 54);
     ctx.textAlign = 'left';
+
+    // 中央の列: ボス → 酸素/拍 → SOS → 通知 の順に上から場所を割り当て、自分のHPや右上のボタンに重ねない
+    const play = G.game.mode === 'play';
+    const ib = touch && tb('interact');
+    let cl = Math.max(bx + bw + 22, w / 2 - 230), cr = Math.min(R - 150, w / 2 + 230), midY = T + 14;
+    if (cr - cl < 200) { cl = L + 8; cr = R - 8; midY = Math.max(T + 112, mb ? mb.y + mb.r + 16 : 0); } // 縦画面: 左上・右上のかたまりの下
+    const cxm = (cl + cr) / 2, cwm = cr - cl, noteW = ib ? Math.min(cwm, w > h ? (ib.x - ib.r - 8 - cxm) * 2 : cwm) : cwm; // noteW=調べるボタンに重ならない通知の幅
+    const tutorOn = !!(S.tutor && !p.tutorDone && TUTOR_STEPS[S.tutor.i]);
+    let flowY = midY; // 通知を出し始める高さ
 
     // 酸素ゲージ(深海)
     if (p.oxygen !== undefined) {
       const maxO2 = 45 + p.stats.VIT * 1.5;
       const ratio = p.oxygen / maxO2;
-      bar(ctx, w / 2 - 90, h * 0.16, 180, 10, ratio, ratio < 0.3 ? '#ff6b6b' : '#5eb9ff');
+      bar(ctx, cxm - 90, midY + 60, 180, 10, ratio, ratio < 0.3 ? '#ff6b6b' : '#5eb9ff');
       ctx.fillStyle = ratio < 0.3 ? '#ff8b8b' : '#cfe8ff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(`酸素 ${Math.ceil(p.oxygen)}秒${ratio < 0.3 ? ' — 気泡孔へ!' : ''}`, w / 2, h * 0.16 - 5);
+      ctx.fillText(`酸素 ${Math.ceil(p.oxygen)}秒${ratio < 0.3 ? ' — 気泡孔へ!' : ''}`, cxm, midY + 55);
       ctx.textAlign = 'left';
+      flowY = midY + 78;
     }
     // 拍メーター(リズム戦闘)
     if (G.BeatInfo && G.BeatInfo.active) {
-      const bw2 = 160, bx2 = w / 2 - bw2 / 2, by3 = 54;
+      const bw2 = 160, bx2 = cxm - bw2 / 2, by3 = midY + 60;
       ctx.fillStyle = 'rgba(20,10,30,.7)'; ctx.fillRect(bx2, by3, bw2, 14);
       const ph = G.BeatInfo.phase;
       const just = ph < 0.14 || ph > 0.86;
@@ -284,35 +315,82 @@ G.ui = (() => {
       ctx.fillStyle = just ? '#fff' : 'rgba(255,255,255,.5)';
       ctx.fillRect(bx2 + bw2 / 2 - 2, by3, 4, 14);
       ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillStyle = '#c9a0ff'; ctx.fillText('♪ 拍に合わせろ', w / 2, by3 - 3);
+      ctx.fillStyle = '#c9a0ff'; ctx.fillText('♪ 拍に合わせろ', cxm, by3 - 3);
       ctx.textAlign = 'left';
+      flowY = by3 + 22;
     }
     // ボスバー
     const boss = G.world.bossActive;
     if (boss && !boss.dead) {
-      const bbw = Math.min(w - 80, 460);
-      const bbx = (w - bbw) / 2;
+      const bbw = Math.min(cwm - (cwm > 330 ? 40 : 0), 460);
       ctx.fillStyle = boss.def.unique ? '#c9a0ff' : '#ffd0d0';
       ctx.font = 'bold 13px "Hiragino Kaku Gothic ProN", sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(boss.def.title ? `${boss.def.title} ${boss.def.name}` : boss.def.name, w / 2, 30);
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.6)';
+      const bossName = boss.def.title ? `${boss.def.title} ${boss.def.name}` : boss.def.name;
+      ctx.strokeText(bossName, cxm, midY + 18); ctx.fillText(bossName, cxm, midY + 18);
       ctx.textAlign = 'left';
-      bar(ctx, bbx, 36, bbw, 10, boss.hp / boss.hpMax, boss.def.unique ? '#a05ee0' : '#d04a4a');
+      bar(ctx, cxm - bbw / 2, midY + 24, bbw, 10, boss.hp / boss.hpMax, boss.def.unique ? '#a05ee0' : '#d04a4a');
+      flowY = Math.max(flowY, midY + 44);
     }
 
-    // SOSボタン
+    // チュートリアルカード
+    if (play && tutorOn) {
+      const st = TUTOR_STEPS[S.tutor.i], cw = Math.min(cwm, 380), cx = cxm - cw / 2, cy = midY, F = '"Hiragino Kaku Gothic ProN", sans-serif';
+      ctx.fillStyle = 'rgba(10,14,24,.88)';
+      ctx.beginPath(); ctx.roundRect(cx, cy, cw, 94, 10); ctx.fill();
+      ctx.strokeStyle = '#ffd75e'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = '#ffd75e'; ctx.font = `bold 10px ${F}`;
+      ctx.fillText(`はじめの一歩 ${S.tutor.i + 1}/${TUTOR_STEPS.length}`, cx + 12, cy + 17);
+      const head = touch && st.touch ? st.touch : st.text;
+      ctx.fillStyle = '#fff'; ctx.font = `bold 15px ${F}`;
+      if (ctx.measureText(head).width > cw - 24) ctx.font = `bold 12px ${F}`;
+      ctx.fillText(head, cx + 12, cy + 38);
+      ctx.fillStyle = '#b4bdcb'; ctx.font = `11px ${F}`;
+      wrapLines(ctx, st.sub, cw - 112).slice(0, 2).forEach((l, i) => ctx.fillText(l, cx + 12, cy + 60 + i * 16));
+      const kx = cx + cw - 88, ky = cy + 47;
+      ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.beginPath(); ctx.roundRect(kx, ky, 80, 40, 8); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.3)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#c8d0dc'; ctx.font = `12px ${F}`; ctx.textAlign = 'center';
+      ctx.fillText('スキップ', kx + 40, ky + 24); ctx.textAlign = 'left';
+      addClick(kx, ky, 80, 40, () => { p.tutorDone = true; S.tutor = null; toast('ガイドを閉じた(操作方法はメニュー→システム→設定)'); });
+      flowY = Math.max(flowY, cy + 102);
+    }
+
+    // 左の列: 次の目的(タップでクエスト画面)。ボス戦・チュートリアル中・大見出しの表示中は出さない
+    const leftY = T + (h > 500 ? 106 : 100);
+    let chipEnd = leftY;
+    if (play && G.settings.showGuide !== false && !tutorOn && !(boss && !boss.dead) && !S.banners.length && p.oxygen === undefined) {
+      const nx = G.Guide.next();
+      const ow = Math.min(w * 0.62, 300, cl > L + 100 ? cl - L - 22 : w);
+      ctx.font = 'bold 11px "Hiragino Kaku Gothic ProN", sans-serif';
+      const ol = wrapLines(ctx, nx.title, ow - 34), oh = Math.max(40, ol.length * 15 + 12), ty0 = leftY + (oh - ol.length * 15) / 2 + 11;
+      ctx.fillStyle = 'rgba(10,14,24,.62)';
+      ctx.beginPath(); ctx.roundRect(L + 10, leftY, ow, oh, 8); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,215,94,.35)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#ffd75e'; ctx.fillText('▶', L + 18, leftY + oh / 2 + 4);
+      ctx.fillStyle = '#eef2f8'; ol.forEach((l, k) => ctx.fillText(l, L + 34, ty0 + k * 15));
+      addClick(L + 10, leftY, ow, oh, () => G.menus.openTab('quests'));
+      chipEnd = leftY + oh;
+      if (cl < L + 100) flowY = Math.max(flowY, chipEnd + 6);
+    }
+
+    // SOSボタン(出ているときだけ反応する。位置は他の表示の有無で動かさない)
     if (S.sosVisible && p.sosCd <= 0 && p.friends.length) {
-      const b = sosRect();
-      const pulse = 0.6 + 0.4 * Math.sin(Date.now() / 180);
+      const sw = 160, sh = 44, sx3 = cxm - sw / 2, sy3 = midY + (tutorOn ? 102 : 84);
+      const pulse = 0.8 + 0.18 * Math.sin(Date.now() / 180);
       ctx.fillStyle = `rgba(200,40,40,${pulse})`;
-      ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 8); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText('SOS発信 (H)', b.x + b.w / 2, b.y + 22); ctx.textAlign = 'left';
+      ctx.beginPath(); ctx.roundRect(sx3, sy3, sw, sh, 10); ctx.fill();
+      ctx.strokeStyle = '#ffb0b0'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(touch ? 'SOS発信' : 'SOS発信 (H)', cxm, sy3 + 28); ctx.textAlign = 'left';
+      if (play) addClick(sx3, sy3, sw, sh, () => G.game.trySOS());
+      flowY = Math.max(flowY, sy3 + sh + 8);
     }
 
     // ホットバー + 属性玉
-    const hbY = G.input.touchMode ? h - 62 : h - 54;
+    const hbY = h - 54;
     const slotW = 40;
-    const hbX = G.input.touchMode ? w * 0.42 - slotW / 2 - 6 : w / 2 - slotW * 2 - 30;
+    const hbX = w / 2 - slotW * 2 - 30;
     if (!G.input.touchMode) {
       for (let i = 0; i < 4; i++) {
         const x = hbX + i * (slotW + 6);
@@ -341,33 +419,45 @@ G.ui = (() => {
         ctx.strokeStyle = 'rgba(148,236,216,.35)'; ctx.strokeRect(x + 0.5, hbY + 0.5, slotW - 1, slotW - 1);
       }
     }
-    // 属性玉
-    const el = G.Magic.ELEMENTS[p.element];
-    const ex2 = G.input.touchMode ? 60 : hbX + 4 * (slotW + 6) + 16;
-    const ey2 = G.input.touchMode ? h - 150 : hbY + 20;
-    ctx.fillStyle = el.color;
-    ctx.beginPath(); ctx.arc(ex2, ey2, 11, 0, 7); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.stroke();
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(el.name, ex2, ey2 + 3.5);
-    ctx.font = '8px sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.6)';
-    ctx.fillText(G.input.touchMode ? '' : 'U切替 / L長押し', ex2, ey2 + 24);
-    ctx.textAlign = 'left';
+    // 属性玉(タッチでは属性ボタンが兼ねる: drawTouch)
+    if (!touch) {
+      const el = G.Magic.ELEMENTS[p.element];
+      const ex2 = hbX + 4 * (slotW + 6) + 16, ey2 = hbY + 20;
+      ctx.fillStyle = el.color;
+      ctx.beginPath(); ctx.arc(ex2, ey2, 11, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(el.name, ex2, ey2 + 3.5);
+      ctx.font = '8px sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.6)';
+      ctx.fillText('U切替 / L長押し', ex2, ey2 + 24);
+      ctx.textAlign = 'left';
+    }
 
-    // 偽グローバルチャット(左下)
-    const chY = G.input.touchMode ? h - 190 : h - 120;
-    ctx.font = '10px "Hiragino Kaku Gothic ProN", sans-serif';
-    for (let i = 0; i < S.chatLog.length; i++) {
-      const c = S.chatLog[i];
-      const alpha = G.U.clamp(1 - Math.max(0, c.t - 14) / 4, 0, 1) * 0.9;
-      if (alpha <= 0) continue;
-      const y = chY - (S.chatLog.length - 1 - i) * 15;
-      const isSys = c.text.startsWith('[');
-      ctx.fillStyle = `rgba(10,14,22,${alpha * 0.6})`;
-      const tw = Math.min(ctx.measureText(c.text).width + 8, w * 0.6);
-      ctx.fillRect(10, y - 10, tw, 13);
-      ctx.fillStyle = isSys ? `rgba(255,215,94,${alpha})` : `rgba(200,216,235,${alpha})`;
-      ctx.fillText(c.text.slice(0, 60), 14, y);
+    // 偽グローバルチャット(左)。箱の幅で折り返し、行数を絞る。横画面のスマホでは「次の目的」の下に置く
+    {
+      ctx.font = '10px "Hiragino Kaku Gothic ProN", sans-serif';
+      const low = h < 500, maxRows = low ? 3 : touch ? 4 : 6;
+      const boxW = low ? Math.min(280, cl > L + 100 ? cl - L - 22 : w * 0.6) : Math.min(w * 0.6, 460);
+      const rows = [];
+      for (let i = S.chatLog.length - 1; i >= 0 && rows.length < maxRows; i--) {
+        const c = S.chatLog[i], alpha = G.U.clamp(1 - Math.max(0, c.t - 14) / 4, 0, 1) * 0.9;
+        if (alpha <= 0) continue;
+        if (c.w !== boxW) { c.w = boxW; c.ls = wrapLines(ctx, c.text, boxW - 10); if (c.ls.length > 2) c.ls = [c.ls[0], c.ls[1].slice(0, -1) + '…']; }
+        if (rows.length + c.ls.length > maxRows) break;
+        rows.unshift(...c.ls.map(t => ({ t, alpha, sys: c.text.startsWith('[SYSTEM]') })));
+      }
+      const chB = low ? chipEnd + 12 + rows.length * 15 : touch ? ib.y - ib.r - 12 : h - 120;
+      if (touch && !low) { // 縦画面では中央の通知や「移動」の案内に重なる分を出さない
+        const bn = flowY + S.banners.length * 42, nt = Math.min(3, S.toasts.length), noteEnd = nt ? Math.max(h * 0.30, bn) + nt * 32 : bn;
+        while (rows.length && (tutorOn || chB - rows.length * 15 < noteEnd)) rows.shift();
+      }
+      rows.forEach((c, i) => {
+        const y = chB - (rows.length - 1 - i) * 15;
+        ctx.fillStyle = `rgba(10,14,22,${c.alpha * 0.6})`;
+        ctx.fillRect(L + 10, y - 11, Math.min(ctx.measureText(c.t).width + 8, boxW), 15);
+        ctx.fillStyle = c.sys ? `rgba(255,215,94,${c.alpha})` : `rgba(200,216,235,${c.alpha})`;
+        ctx.fillText(c.t, L + 14, y);
+      });
     }
 
     // インタラクトのマーカー(頭上▼)とヒント
@@ -432,38 +522,6 @@ G.ui = (() => {
         }
         addClick(hbX2 + 4 * (slotW2 + 6) + 2, hbY2 + 6, 28, 28, () => G.Magic.cycleElement(p));
       }
-      // 次の目的(タップでクエスト画面)。ボス戦・チュートリアル中・バナー表示中は出さない
-      if (G.settings.showGuide !== false && !(S.tutor && !p.tutorDone) && !(G.world.bossActive && !G.world.bossActive.dead) && !S.banners.length && p.oxygen === undefined) {
-        const nx = G.Guide.next();
-        const oy = h > 500 ? 106 : 80, ow = Math.min(w * 0.62, 300);
-        ctx.font = 'bold 11px "Hiragino Kaku Gothic ProN", sans-serif';
-        const ol = wrapLines(ctx, nx.title, ow - 34), oh = ol.length * 15 + 10;
-        ctx.fillStyle = 'rgba(10,14,24,.62)';
-        ctx.beginPath(); ctx.roundRect(10, oy, ow, oh, 7); ctx.fill();
-        ctx.fillStyle = '#ffd75e'; ctx.fillText('▶', 18, oy + 17);
-        ctx.fillStyle = '#eef2f8'; ol.forEach((l, k) => ctx.fillText(l, 34, oy + 17 + k * 15));
-        addClick(10, oy, ow, oh, () => G.menus.openTab('quests'));
-      }
-      // チュートリアルカード
-      if (S.tutor && p && !p.tutorDone) {
-        const st = TUTOR_STEPS[S.tutor.i];
-        if (st) {
-          const cw = Math.min(w - 40, 380), cx = w / 2 - cw / 2, cyT = h * 0.14;
-          ctx.fillStyle = 'rgba(10,14,24,.88)';
-          ctx.beginPath(); ctx.roundRect(cx, cyT, cw, 64, 10); ctx.fill();
-          ctx.strokeStyle = '#ffd75e'; ctx.lineWidth = 1.5; ctx.stroke();
-          ctx.fillStyle = '#ffd75e'; ctx.font = 'bold 10px sans-serif';
-          ctx.fillText(`はじめの一歩 ${S.tutor.i + 1}/${TUTOR_STEPS.length}`, cx + 12, cyT + 16);
-          ctx.fillStyle = '#fff'; ctx.font = 'bold 15px "Hiragino Kaku Gothic ProN", sans-serif';
-          ctx.fillText(G.input.touchMode && st.touch ? st.touch : st.text, cx + 12, cyT + 36);
-          ctx.fillStyle = '#9aa3b2'; ctx.font = '11px "Hiragino Kaku Gothic ProN", sans-serif';
-          ctx.fillText(st.sub, cx + 12, cyT + 53);
-          ctx.fillStyle = 'rgba(154,163,178,.7)'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
-          ctx.fillText('スキップ', cx + cw - 10, cyT + 16);
-          ctx.textAlign = 'left';
-          addClick(cx + cw - 62, cyT + 2, 60, 20, () => { p.tutorDone = true; S.tutor = null; toast('ガイドを閉じた(操作方法はメニュー→システム)'); });
-        }
-      }
     }
 
     // タッチコントロール
@@ -480,49 +538,32 @@ G.ui = (() => {
       ctx.globalAlpha = fl.a; ctx.fillStyle = fl.color;
       ctx.fillRect(0, 0, w, h); ctx.globalAlpha = 1;
     }
-    // バナー
-    let by2 = 100;
+    // バナー(中央の列の幅で折り返す)
+    let by2 = flowY + 22;
     for (const b of S.banners) {
       const a = b.t < 0.3 ? b.t / 0.3 : b.t > b.dur - 0.5 ? (b.dur - b.t) / 0.5 : 1;
-      ctx.globalAlpha = a;
-      ctx.font = `bold ${b.ex ? 19 : 16}px "Hiragino Kaku Gothic ProN", sans-serif`;
+      ctx.globalAlpha = G.U.clamp(a, 0, 1);
+      ctx.font = `bold ${b.ex ? 17 : 16}px "Hiragino Kaku Gothic ProN", sans-serif`;
       ctx.textAlign = 'center';
+      const bl = wrapLines(ctx, b.text, noteW - (b.ex ? 44 : 16));
       if (b.ex) {
+        by2 += 14;
+        const tw = Math.max(...bl.map(l => ctx.measureText(l).width)) + 36, bh = bl.length * 24 + 12;
         ctx.fillStyle = 'rgba(30,10,50,.85)';
-        const tw = ctx.measureText(b.text).width + 44;
-        ctx.fillRect(w / 2 - tw / 2, by2 - 22, tw, 34);
+        ctx.fillRect(cxm - tw / 2, by2 - 24, tw, bh);
         ctx.strokeStyle = '#c9a0ff'; ctx.lineWidth = 1.5;
-        ctx.strokeRect(w / 2 - tw / 2, by2 - 22, tw, 34);
+        ctx.strokeRect(cxm - tw / 2, by2 - 24, tw, bh);
         ctx.fillStyle = '#c9a0ff'; ctx.font = 'bold 10px sans-serif';
-        ctx.fillText('UNIQUE SCENARIO EX', w / 2, by2 - 26);
+        ctx.fillText('UNIQUE SCENARIO EX', cxm, by2 - 28);
         ctx.font = 'bold 17px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillStyle = '#e8d8ff';
-      } else {
-        ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.6)';
-        ctx.strokeText(b.text, w / 2, by2);
-        ctx.fillStyle = '#ffd75e';
       }
-      ctx.fillText(b.text, w / 2, by2);
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.fillStyle = b.ex ? '#e8d8ff' : '#ffd75e';
+      for (const l of bl) { if (!b.ex) ctx.strokeText(l, cxm, by2); ctx.fillText(l, cxm, by2); by2 += 24; }
       ctx.textAlign = 'left'; ctx.globalAlpha = 1;
-      by2 += 44;
+      by2 += b.ex ? 18 : 10;
     }
-    // トースト
-    let ty = h * 0.30;
-    for (let i = 0; i < S.toasts.length; i++) {
-      const t = S.toasts[i];
-      const a = t.t < 0.2 ? t.t / 0.2 : t.t > t.dur - 0.4 ? (t.dur - t.t) / 0.4 : 1;
-      ctx.globalAlpha = a * 0.95;
-      ctx.font = '12px "Hiragino Kaku Gothic ProN", sans-serif';
-      const tl = wrapLines(ctx, t.text, Math.min(w - 48, 460));
-      const tw = Math.max(...tl.map(l => ctx.measureText(l).width)) + 20;
-      const th = tl.length * 17 + 6;
-      ctx.fillStyle = 'rgba(12,16,26,.85)';
-      ctx.beginPath(); ctx.roundRect(w / 2 - tw / 2, ty, tw, th, 6); ctx.fill();
-      ctx.fillStyle = '#eef2f8'; ctx.textAlign = 'center';
-      tl.forEach((l, k) => ctx.fillText(l, w / 2, ty + 16 + k * 17));
-      ty += th + 5;
-      ctx.textAlign = 'left'; ctx.globalAlpha = 1;
-    }
+    // トースト(メニュー中はメニュー側が手前に描く)
+    if (!['menu', 'shop', 'board'].includes(G.game.mode)) drawToasts(ctx, cxm, Math.max(h * 0.30, S.banners.length ? by2 - 12 : flowY), noteW - 16);
     ctx.restore();
   };
 
@@ -567,7 +608,9 @@ G.ui = (() => {
     // ボタン(はっきり見える色付き)
     const p = G.player;
     for (const b of G.input.touchButtons) {
-      const c = BTN_COLOR[b.action] || { fill: '#4a5568', ring: '#c8d0dc', label: b.label };
+      if (b.off) continue;
+      const el = b.action === 'element' && G.Magic.ELEMENTS[p.element];
+      const c = el ? { fill: el.color, ring: '#ffffff', label: '属性' } : BTN_COLOR[b.action] || { fill: '#4a5568', ring: '#c8d0dc', label: b.label };
       const pressed = G.input.held(b.action) || (b.heldId !== undefined);
       // 影(接地感)
       ctx.fillStyle = 'rgba(0,0,0,.35)';
@@ -613,8 +656,8 @@ G.ui = (() => {
         ctx.fillStyle = '#fff';
         // strokeで縁取り(視認性)
         ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(0,0,0,.55)';
-        ctx.strokeText(b.label, b.x, b.y + b.r * 0.28);
-        ctx.fillText(b.label, b.x, b.y + b.r * 0.28);
+        ctx.strokeText(el ? el.name : b.label, b.x, b.y + b.r * 0.28);
+        ctx.fillText(el ? el.name : b.label, b.x, b.y + b.r * 0.28);
         // 下に日本語ラベル
         ctx.font = 'bold 10px "Hiragino Kaku Gothic ProN", sans-serif';
         ctx.strokeText(c.label, b.x, b.y + b.r + 12);
@@ -660,15 +703,18 @@ G.ui = (() => {
 
   return {
     banner, exBanner, toast, chat, worldChange, dismissWorldChange, sosHint,
-    update, draw, drawWorldChange, wrapText, wrapLines, bar,
+    update, draw, drawWorldChange, drawToasts, wrapText, wrapLines, bar,
     beginClicks, addClick, handleTap,
     tutorStart, tutorNote, tutorMove,
-    openManual: () => G.dialog.open('操作マニュアル', G.input.touchMode ? [
+    openManual: () => G.menus.openManual(G.input.touchMode ? [
       '【移動】画面の左側をドラッグ。',
       '【攻撃】赤いボタン。近くの敵に自動で向き直る。連打で3段コンボ。右側の何もない所をタップしても攻撃できる。',
       '【回避】水色のボタン。出始めに無敵時間があり、敵の攻撃に重ねると「見切り」。',
       '【魔法】紫のボタンを長押しでチャージ、離して発動。内側の輪に重なった瞬間がベスト。',
+      '【属性】魔導書で2つ以上の属性を覚えると、紫のボタンの上に丸い属性ボタンが出る。押すたびに切り替わる。',
+      '【スキル】画面下の1〜4の丸いボタン。メニュー→スキルで入れ替える。',
       '【調べる・話す】金色のボタン。頭上に▼が出ている相手が対象。',
+      '【仲間】弱らせた敵のそばで調べると、食べ物をあげて仲間にできる。メニュー→仲間で交代や別れができる。',
       '【メニュー】右上の ☰。地図から発見済みの街へ移動できる。左上の「次の目的」を押すとクエスト画面が開く。',
       '【夜と月】夜や満月・新月を待つときは宿屋へ。泊まる時刻を選べる。',
       '【SOS】HP20%以下で画面上部に出る赤いボタン。フレンドが駆けつける。',
@@ -677,11 +723,14 @@ G.ui = (() => {
       '【攻撃】J か 左クリック。近くの敵に自動で向き直る。連打で3段コンボ、振り中に押すと次を予約。',
       '【回避】K / Shift。出始めに無敵時間。敵の攻撃に重ねると「見切り」。',
       '【魔法】L 長押しでチャージ、離して発動。内側の輪に重なった瞬間がベスト。Uで属性切替。',
+      '【スキル】1〜4。メニュー→スキルで入れ替える。',
       '【調べる・話す】E。頭上に▼が出ている相手が対象。',
+      '【仲間】弱らせた敵のそばで調べると、食べ物をあげて仲間にできる。メニュー→仲間で交代や別れができる。',
       '【メニュー】M で開閉(Escでも閉じる)。地図から発見済みの街へ移動できる。',
       '【夜と月】夜や満月・新月を待つときは宿屋へ。泊まる時刻を選べる。',
       '【SOS】HP20%以下で H。フレンドが駆けつけて共闘してくれる。',
     ]),
     get chatLog() { return S.chatLog; },
+    get clickables() { return S.clickables; }, // いま押せる範囲(テストが読む)
   };
 })();
