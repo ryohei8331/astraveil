@@ -1,7 +1,7 @@
 'use strict';
 // タイトル: 偽MMOロビー(サーバー選択・接続演出・クレジット)+ 死亡画面
 G.title = (() => {
-  const S = { step: 'main', t: 0, stars: null, tip: null, connecting: 0, pendingName: '' };
+  const S = { step: 'main', page: 0, t: 0, stars: null, tip: null, connecting: 0, pendingName: '' };
 
   const SERVERS = [
     { name: 'アステリア', pop: '混雑', ping: 8, note: '最初期からの老舗ワールド' },
@@ -32,11 +32,51 @@ G.title = (() => {
   };
 
   const startNewGame = () => {
-    const name = (window.prompt('開拓者の名前を入力(キャラクターメイク)', '') || '').trim().slice(0, 10);
+    const asked = performance.now();
+    const raw = window.prompt('開拓者の名前を入力(キャラクターメイク)', '');
+    // キャンセルなら始めない。ただし入力欄を出せないアプリ内ブラウザは即座に null を返すので、名無しで始める
+    if (raw === null && performance.now() - asked > 50) return;
+    const name = (raw || '').trim().slice(0, 10);
     S.step = 'connecting'; S.connecting = 0;
     S.pendingName = name || 'ナナシの開拓者';
     S.tip = G.DATA.flavor ? G.U.choice(G.DATA.flavor.loadingTips) : null;
     G.audio.sfx('warp');
+  };
+
+  // 幅に収まらない文は末尾を…にする
+  const fit = (ctx, text, max) => {
+    if (ctx.measureText(text).width <= max) return text;
+    while (text && ctx.measureText(text + '…').width > max) text = text.slice(0, -1);
+    return text + '…';
+  };
+  const heading = (ctx, text, w, y) => {
+    ctx.fillStyle = '#eef2f8'; ctx.font = 'bold 16px "Hiragino Kaku Gothic ProN", sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(text, w / 2, y);
+    ctx.textAlign = 'left';
+  };
+
+  const drawLogo = (ctx, w, h) => {
+    const size = Math.min(58, w * 0.09);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#94ecd8'; ctx.font = '13px sans-serif';
+    ctx.fillText('— 星鋼紀崩壊より、千年 —', w / 2, Math.min(h * 0.2, h * 0.3 - size - 4));
+    ctx.font = `bold ${size}px "Hiragino Mincho ProN", serif`;
+    ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(0,0,0,.6)';
+    ctx.strokeText('ASTRAVEIL', w / 2, h * 0.3);
+    const lg = ctx.createLinearGradient(w / 2 - 150, 0, w / 2 + 150, 0);
+    lg.addColorStop(0, '#8fd0ff'); lg.addColorStop(0.5, '#eef2f8'); lg.addColorStop(1, '#94ecd8');
+    ctx.fillStyle = lg;
+    ctx.fillText('ASTRAVEIL', w / 2, h * 0.3);
+    ctx.fillStyle = '#c8d8eb'; ctx.font = '15px "Hiragino Kaku Gothic ProN", sans-serif';
+    ctx.fillText('アストラヴェイル・オンライン', w / 2, h * 0.3 + 30);
+    if (G.save.available()) {
+      ctx.fillStyle = 'rgba(200,216,235,.55)'; ctx.font = '10px sans-serif';
+      ctx.fillText(`ver ${G.VERSION} / 現在 27,841,206 人の開拓者が接続中`, w / 2, h * 0.3 + 50);
+    } else {
+      ctx.fillStyle = '#ffb35e'; ctx.font = 'bold 12px "Hiragino Kaku Gothic ProN", sans-serif';
+      ctx.fillText('いまは保存できない。これからの記録は残らない', w / 2, h * 0.3 + 50);
+    }
+    ctx.textAlign = 'left';
   };
 
   const draw = (ctx, w, h) => {
@@ -52,11 +92,15 @@ G.title = (() => {
       ctx.fillStyle = `rgba(255,255,255,${0.3 + 0.5 * Math.abs(Math.sin(S.t + st.tw))})`;
       ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, 7); ctx.fill();
     }
-    ctx.fillStyle = '#dce1ff';
-    ctx.beginPath(); ctx.arc(w * 0.78, h * 0.22, 42, 0, 7); ctx.fill();
-    ctx.fillStyle = 'rgba(180,190,230,.5)';
-    ctx.beginPath(); ctx.arc(w * 0.78 - 12, h * 0.22 - 8, 8, 0, 7); ctx.fill();
-    ctx.beginPath(); ctx.arc(w * 0.78 + 14, h * 0.22 + 12, 5, 0, 7); ctx.fill();
+    const front = ['main', 'connecting'].includes(S.step);
+    if (front) { // 月は題字の上に。一覧の画面では文字やボタンに重なるので出さない
+      const mr = Math.min(42, h * 0.1), mx = w * 0.84, my = mr + 14;
+      ctx.fillStyle = '#dce1ff';
+      ctx.beginPath(); ctx.arc(mx, my, mr, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(180,190,230,.5)';
+      ctx.beginPath(); ctx.arc(mx - mr * 0.28, my - mr * 0.19, mr * 0.19, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(mx + mr * 0.33, my + mr * 0.28, mr * 0.12, 0, 7); ctx.fill();
+    }
     ctx.fillStyle = '#05070f';
     ctx.beginPath(); ctx.moveTo(0, h);
     for (let x = 0; x <= w; x += 20) ctx.lineTo(x, h * 0.82 + Math.sin(x * 0.01 + 2) * 24 - G.U.hash2(x, 1) * 30);
@@ -67,97 +111,80 @@ G.title = (() => {
     ctx.fillStyle = `rgba(148,236,216,${0.3 + 0.2 * Math.sin(S.t * 2)})`;
     ctx.fillRect(w * 0.15 + 7, h * 0.52, 4, 4);
 
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#94ecd8'; ctx.font = '13px sans-serif';
-    ctx.fillText('— 星鋼紀崩壊より、千年 —', w / 2, h * 0.2);
-    ctx.font = `bold ${Math.min(58, w * 0.09)}px "Hiragino Mincho ProN", serif`;
-    ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(0,0,0,.6)';
-    ctx.strokeText('ASTRAVEIL', w / 2, h * 0.3);
-    const lg = ctx.createLinearGradient(w / 2 - 150, 0, w / 2 + 150, 0);
-    lg.addColorStop(0, '#8fd0ff'); lg.addColorStop(0.5, '#eef2f8'); lg.addColorStop(1, '#94ecd8');
-    ctx.fillStyle = lg;
-    ctx.fillText('ASTRAVEIL', w / 2, h * 0.3);
-    ctx.fillStyle = '#c8d8eb'; ctx.font = '15px "Hiragino Kaku Gothic ProN", sans-serif';
-    ctx.fillText('アストラヴェイル・オンライン', w / 2, h * 0.3 + 30);
-    ctx.fillStyle = 'rgba(200,216,235,.55)'; ctx.font = '10px sans-serif';
-    ctx.fillText(`ver ${G.VERSION} / 現在 27,841,206 人の開拓者が接続中`, w / 2, h * 0.3 + 50);
-    ctx.textAlign = 'left';
+    if (front) drawLogo(ctx, w, h);
+    else { ctx.fillStyle = 'rgba(8,12,28,.6)'; ctx.fillRect(0, 0, w, h); } // 星と景色を沈めて文字を読みやすく
 
+    // 下の段(戻るなど)は画面の下端に固定し、残りの高さに中身を収める
+    const si = G.input.safe(), topY = si.top + 8, footY = h - Math.max(si.bottom, 24) - 44;
     const bw = Math.min(300, w - 60), bx = w / 2 - bw / 2;
+    const back = () => btn(ctx, bx, footY, bw, 44, '戻る', () => { S.step = 'main'; G.audio.sfx('ui'); }, { size: 14 });
     if (S.step === 'main') {
-      let y = h * 0.44;
-      const roster = G.save.roster ? G.save.roster() : [];
-      const hasAny = roster.length > 0;
+      const roster = G.save.roster();
+      const hasAny = roster.length > 0, go = step => () => { S.step = step; S.page = 0; G.audio.sfx('ui'); };
+      const list = [];
       if (hasAny) {
-        const top = roster[0];
-        btn(ctx, bx, y, bw, 46, `続きから(${top.name} Lv.${top.level})`, () => G.save.load(top.key), { rec: true, bold: true, size: 14 });
-        y += 56;
-        btn(ctx, bx, y, bw, 40, `キャラクター選択(${roster.length})`, () => { S.step = 'chars'; G.audio.sfx('ui'); }, { size: 13 });
-        y += 50;
+        list.push([`続きから(${roster[0].name} Lv.${roster[0].level})`, () => G.save.load(roster[0].key), { rec: true, bold: true, size: 14 }]);
+        list.push([`キャラクター選択(${roster.length})`, go('chars'), { size: 13 }]);
       }
-      btn(ctx, bx, y, bw, 46, hasAny ? '新しいキャラで始める' : 'はじめから', () => { S.step = 'server'; G.audio.sfx('ui'); }, { rec: !hasAny, bold: true }); y += 56;
-      btn(ctx, bx, y, bw, 38, '操作方法', () => {
-        G.dialog.open('操作マニュアル', [
-          '【移動】WASD / 矢印キー。スマホは画面左側をドラッグ。',
-          '【攻撃】J か 左クリック。近くの敵に自動で向き直り、連打で3段コンボ。振り中に押せば次の攻撃が予約される。',
-          '【回避】K / Shift。出始めに無敵時間があり、敵の攻撃に重ねると「見切り」が発生する。',
-          '【魔法】L を長押しでチャージ、離して発動。リングが内側の輪に重なった瞬間に離すと威力1.5倍。Uで属性切替。',
-          '【スキル】1〜4。パッシブはセットするだけで常時発動。',
-          '【その他】E: 調べる/話す(頭上に▼が出る)。M: メニュー開閉。H: HP20%以下でSOS救援。',
-          'ゲーム開始後も、画面の段階式ガイドが1つずつ教えてくれる。',
-        ]);
-      }, { size: 13 }); y += 46;
-      btn(ctx, bx, y, bw, 38, 'パッチノート / お知らせ', () => G.menus.openBoard(), { size: 13 }); y += 46;
-      btn(ctx, bx, y, bw, 38, 'クレジット', () => { S.step = 'credits'; }, { size: 13 });
+      list.push([hasAny ? '新しいキャラで始める' : 'はじめから', go('server'), { rec: !hasAny, bold: true, size: 14 }]);
+      list.push(['操作方法', () => G.ui.openManual(), { size: 13 }]);
+      list.push(['パッチノート / お知らせ', () => G.menus.openBoard(), { size: 13 }]);
+      list.push(['クレジット', go('credits'), { size: 13 }]);
+      // 低い横画面では2列
+      const cols = h < 430 && w > 560 ? 2 : 1, top = h * (cols === 2 ? 0.49 : 0.44);
+      const step = Math.min(56, (h - Math.max(si.bottom, 22) - top) / Math.ceil(list.length / cols));
+      const bh = Math.min(46, step - 8), left = w / 2 - (bw * cols + 12 * (cols - 1)) / 2;
+      list.forEach(([label, fn, opt], i) => btn(ctx, left + (i % cols) * (bw + 12), top + Math.floor(i / cols) * step, bw, bh, label, fn, opt));
     }
     if (S.step === 'server') {
-      ctx.fillStyle = '#eef2f8'; ctx.font = 'bold 15px "Hiragino Kaku Gothic ProN", sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText('接続ワールドを選択', w / 2, h * 0.44);
-      ctx.textAlign = 'left';
+      const y0 = Math.max(topY + 34, (footY - SERVERS.length * 56) / 2);
+      heading(ctx, '接続ワールドを選択', w, y0 - 14);
       SERVERS.forEach((sv, i) => {
-        const y = h * 0.47 + i * 56;
+        const y = y0 + i * 56;
         btn(ctx, bx, y, bw, 48, '', startNewGame, { rec: sv.rec });
         ctx.fillStyle = '#eef2f8'; ctx.font = 'bold 14px "Hiragino Kaku Gothic ProN", sans-serif';
         ctx.fillText(sv.name + (sv.rec ? ' ★推奨' : ''), bx + 14, y + 20);
         ctx.fillStyle = '#9aa3b2'; ctx.font = '10px sans-serif';
         ctx.fillText(`${sv.note} / 負荷:${sv.pop} / ping ${sv.ping}ms`, bx + 14, y + 37);
       });
-      btn(ctx, bx, h * 0.47 + 3 * 56 + 6, bw, 32, '戻る', () => { S.step = 'main'; }, { size: 12 });
+      back();
     }
     if (S.step === 'chars') {
-      ctx.fillStyle = '#eef2f8'; ctx.font = 'bold 15px "Hiragino Kaku Gothic ProN", sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText('キャラクター選択', w / 2, h * 0.30);
-      ctx.fillStyle = 'rgba(200,216,235,.55)'; ctx.font = '10px sans-serif';
-      ctx.fillText('※このブラウザ(端末)ごとに保存されます。他の端末では独立して遊べます。', w / 2, h * 0.32);
-      ctx.textAlign = 'left';
       const roster = G.save.roster();
-      const cardW = Math.min(560, w - 40), cx = w / 2 - cardW / 2;
-      const cardH = 62, top = h * 0.36;
-      const maxRows = Math.min(roster.length, 5);
-      for (let i = 0; i < maxRows; i++) {
-        const m = roster[i], ry = top + i * (cardH + 6);
-        btn(ctx, cx, ry, cardW - 84, cardH, '', () => G.save.load(m.key));
-        ctx.fillStyle = '#eef2f8'; ctx.font = 'bold 14px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(`${m.name}  Lv.${m.level}${m.clan ? '  ' + m.clan : ''}`, cx + 14, ry + 22);
-        ctx.fillStyle = '#9aa3b2'; ctx.font = '10px sans-serif';
-        ctx.fillText(`${m.zone} / 討伐 ${m.kills} / 名声 ${m.fame} / ${m.playMin}分 / 前回: ${m.date}`, cx + 14, ry + 42);
-        // 削除ボタン
-        btn(ctx, cx + cardW - 78, ry + 8, 70, 46, '削除', () => {
-          if (window.confirm(`${m.name} Lv.${m.level} を削除しますか?(取り消せません)`)) {
-            G.save.removeChar(m.key);
-          }
-        }, { danger: true, size: 11 });
+      const cols = w >= 700 && roster.length > 1 ? 2 : 1, cardW = Math.min(cols === 2 ? 760 : 560, w - si.left - si.right - 24), cx = w / 2 - cardW / 2;
+      const wide = cardW >= 520, listY = topY + 62, listEnd = wide ? footY - 6 : footY - 50; // 狭い画面では読み込みボタンを1段上へ
+      const cardH = 62, per = cols * Math.max(1, Math.floor((listEnd - listY) / (cardH + 6)));
+      const pages = Math.max(1, Math.ceil(roster.length / per));
+      S.page = Math.min(S.page, pages - 1);
+      heading(ctx, 'キャラクター選択' + (pages > 1 ? `  ${S.page + 1} / ${pages}` : ''), w, topY + 26);
+      if (pages > 1) {
+        const turn = d => () => { S.page = (S.page + pages + d) % pages; G.audio.sfx('ui'); };
+        btn(ctx, cx, topY, 64, 42, '◀', turn(-1), { size: 16 });
+        btn(ctx, cx + cardW - 64, topY, 64, 42, '▶', turn(1), { size: 16 });
       }
-      const yBot = top + maxRows * (cardH + 6) + 6;
-      btn(ctx, cx, yBot, (cardW - 8) / 2, 40, '＋ 新しいキャラで始める', () => { S.step = 'server'; }, { rec: true, size: 13 });
-      btn(ctx, cx + cardW / 2 + 4, yBot, (cardW - 8) / 2, 40, '戻る', () => { S.step = 'main'; }, { size: 13 });
-      btn(ctx, cx, yBot + 46, cardW, 32, 'JSONを読み込んで新キャラに追加', () => G.save.importJson(), { size: 12 });
+      ctx.fillStyle = 'rgba(200,216,235,.7)'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('このブラウザの中だけに保存される', w / 2, topY + 55);
+      ctx.textAlign = 'left';
+      roster.slice(S.page * per, (S.page + 1) * per).forEach((m, i) => {
+        const one = (cardW - 10 * (cols - 1)) / cols, tw = one - 84 - 28;
+        const rx = cx + (i % cols) * (one + 10), ry = listY + Math.floor(i / cols) * (cardH + 6);
+        btn(ctx, rx, ry, one - 84, cardH, '', () => G.save.load(m.key));
+        ctx.fillStyle = '#eef2f8'; ctx.font = 'bold 14px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText(fit(ctx, `${m.name}  Lv.${m.level}${m.clan ? '  ' + m.clan : ''}`, tw), rx + 14, ry + 21);
+        ctx.fillStyle = '#b4bdcc'; ctx.font = '11px sans-serif';
+        ctx.fillText(fit(ctx, `${m.zone} / 討伐 ${m.kills} / 名声 ${m.fame} / ${m.playMin}分`, tw), rx + 14, ry + 38);
+        ctx.fillText(fit(ctx, `前回: ${m.date}`, tw), rx + 14, ry + 53);
+        btn(ctx, rx + one - 78, ry + 8, 78, 46, '削除', () => G.dialog.openChoice('キャラクターの削除', [
+          `「${m.name} Lv.${m.level}」を削除する? 元には戻せない。`,
+        ], [{ label: 'やめる', cancel: true }, { label: '削除する', fn: () => G.save.removeChar(m.key) }]), { size: 12 });
+      });
+      const n = wide ? 3 : 2, fw = (cardW - 8 * (n - 1)) / n;
+      btn(ctx, cx, footY, fw, 44, '戻る', () => { S.step = 'main'; G.audio.sfx('ui'); }, { size: 14 });
+      btn(ctx, cx + fw + 8, footY, fw, 44, '＋ 新しいキャラ', () => { S.step = 'server'; G.audio.sfx('ui'); }, { rec: true, size: 14 });
+      if (wide) btn(ctx, cx + (fw + 8) * 2, footY, fw, 44, 'ファイルから追加', () => G.save.importJson(), { size: 13 });
+      else btn(ctx, cx, footY - 44, cardW, 38, 'ファイルから追加(書き出したデータ)', () => G.save.importJson(), { size: 12 });
     }
     if (S.step === 'credits') {
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#94ecd8'; ctx.font = 'bold 14px sans-serif';
-      ctx.fillText('ASTRAVEIL ONLINE 開発チーム', w / 2, h * 0.46);
-      ctx.fillStyle = '#c8d8eb'; ctx.font = '12px "Hiragino Kaku Gothic ProN", sans-serif';
       const credits = [
         '創設プランナー: 東雲創一郎(胃痛と戦いながら世界を設計)',
         'リードシステムエンジニア: 氷渡律(物理法則の番人)',
@@ -166,9 +193,14 @@ G.title = (() => {
         '',
         'そして——このゲームを「攻略」しようとする、あなたに。',
       ];
-      credits.forEach((c, i) => ctx.fillText(c, w / 2, h * 0.5 + i * 22));
+      const y0 = Math.max(topY + 60, (footY - credits.length * 22) / 2);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#94ecd8'; ctx.font = 'bold 14px sans-serif';
+      ctx.fillText('ASTRAVEIL ONLINE 開発チーム', w / 2, y0 - 28);
+      ctx.fillStyle = '#c8d8eb'; ctx.font = '12px "Hiragino Kaku Gothic ProN", sans-serif';
+      credits.forEach((c, i) => ctx.fillText(fit(ctx, c, w - 16), w / 2, y0 + i * 22));
       ctx.textAlign = 'left';
-      btn(ctx, bx, h * 0.5 + credits.length * 22 + 10, bw, 34, '戻る', () => { S.step = 'main'; }, { size: 12 });
+      back();
     }
     if (S.step === 'connecting') {
       S.connecting += rdt;

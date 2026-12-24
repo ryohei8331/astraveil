@@ -4,7 +4,7 @@ G.ui = (() => {
   const S = {
     banners: [], toasts: [], chatLog: [], chatT: 6,
     worldChangeData: null, exFlash: 0, sosVisible: false,
-    clickables: [], tutor: null, lagHp: null,
+    clickables: [], tutor: null, lagHp: null, prompt: null, worldChangeNext: [],
   };
 
   // ---- 段階式チュートリアル(実際に操作できたら次へ) ----
@@ -63,18 +63,30 @@ G.ui = (() => {
     if (S.chatLog.length > 6) S.chatLog.shift();
   };
   const worldChange = (title, lines) => {
+    // 表示中にもう一つ起きたら、上書きせず順番に見せる
+    if (S.worldChangeData && G.game.modeStack.includes('worldchange')) { S.worldChangeNext.push([title, lines]); return; }
     S.worldChangeData = { title, lines, t: 0 };
     G.game.pushMode('worldchange');
     G.audio.sfx('quest'); G.fx.shake(4);
   };
   const sosHint = () => { S.sosVisible = true; };
 
+  // 画面のその位置に、いま話せる相手の体があるか
+  const promptAt = (x, y) => {
+    const m = S.prompt;
+    return m && !m.e.dead && Math.abs(x - m.x) <= m.half && y >= m.top && y <= m.bottom ? m.e : null;
+  };
+
   // ---- クリック(メニュー/オーバーレイ用) ----
   const beginClicks = () => { S.clickables = []; };
   const addClick = (x, y, w, h, fn) => S.clickables.push({ x, y, w, h, fn });
   const handleTap = (x, y) => {
     // 世界変化オーバーレイ: どこでもタップで閉じる
-    if (G.game.mode === 'worldchange') { dismissWorldChange(); return true; }
+    // (とどめの連打で読む前に消えないよう、出てすぐのタップは受け流す)
+    if (G.game.mode === 'worldchange') {
+      if (!S.worldChangeData || S.worldChangeData.t > WC_HOLD) dismissWorldChange();
+      return true;
+    }
     if (G.game.mode === 'dialog') {
       if (G.dialog.handleTap && G.dialog.handleTap(x, y)) return true; // 選択肢が消費
       G.dialog.advance(); return true;
@@ -91,9 +103,11 @@ G.ui = (() => {
     }
     return ['menu', 'shop', 'board', 'title', 'dead', 'namein'].includes(G.game.mode);
   };
+  const WC_HOLD = 1.2;
   const dismissWorldChange = () => {
     S.worldChangeData = null;
     G.game.popMode('worldchange');
+    if (S.worldChangeNext.length) worldChange(...S.worldChangeNext.shift());
   };
 
   const sosRect = () => {
@@ -107,6 +121,7 @@ G.ui = (() => {
       for (let i = arr.length - 1; i >= 0; i--) { arr[i].t += dt; if (arr[i].t > arr[i].dur) arr.splice(i, 1); }
     }
     for (const c of S.chatLog) c.t += dt;
+    if (S.worldChangeData) S.worldChangeData.t += dt;
     if (S.exFlash > 0) S.exFlash -= dt * 0.5;
     if (G.player && G.player.hp / G.player.hpMax >= 0.2) S.sosVisible = false;
     // 偽グローバルチャット自動生成
@@ -371,17 +386,18 @@ G.ui = (() => {
     }
 
     // インタラクトのマーカー(頭上▼)とヒント
+    S.prompt = null;
     if (G.game.mode === 'play') {
       const cand = G.world.interactables(p.x, p.y, 150);
       if (cand.length) {
         cand.sort((a, b) => G.U.dist(p.x, p.y, a.x, a.y) - G.U.dist(p.x, p.y, b.x, b.y));
         const e = cand[0];
         const inRange = G.U.dist(p.x, p.y, e.x, e.y) <= 66;
-        let mx, my, ms = 1;
+        let mx, my, fy, ms = 1;
         if (G.R3D && G.R3D.active()) {
           const pr = G.R3D.project(e.x, e.y);
-          if (pr) { mx = pr.x; my = pr.y - 52 * Math.min(pr.scale * 1.3, 3.2); ms = Math.min(pr.scale, 2); }
-        } else { mx = e.x - G.cam.x; my = e.y - G.cam.y - 48; }
+          if (pr) { mx = pr.x; my = pr.y - 52 * Math.min(pr.scale * 1.3, 3.2); ms = Math.min(pr.scale, 2); fy = pr.y; }
+        } else { mx = e.x - G.cam.x; my = e.y - G.cam.y - 48; fy = e.y - G.cam.y; }
         if (mx !== undefined) {
           const bob = Math.sin(Date.now() / 180) * 4;
           ctx.fillStyle = inRange ? '#ffd75e' : 'rgba(255,215,94,.55)';
@@ -391,14 +407,21 @@ G.ui = (() => {
           ctx.lineTo(mx, my + bob);
           ctx.closePath(); ctx.fill();
           ctx.strokeStyle = 'rgba(20,16,24,.6)'; ctx.lineWidth = 1.5; ctx.stroke();
-          if (inRange) {
-            ctx.font = 'bold 12px "Hiragino Kaku Gothic ProN", sans-serif'; ctx.textAlign = 'center';
-            const key = G.input.touchMode ? '🔍' : 'E';
-            ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.7)';
-            ctx.strokeText(`${key}: 調べる / 話す`, mx, my - 18 * ms + bob);
-            ctx.fillStyle = '#fff';
-            ctx.fillText(`${key}: 調べる / 話す`, mx, my - 18 * ms + bob);
+          if (inRange) { // 押せるボタンとして描く(揺らさない)。見た目より広く反応する
+            const verb = ['npc', 'fake'].includes(e.kind) ? '話す' : '調べる';
+            const text = G.input.touchMode ? verb : `E: ${verb}`;
+            ctx.font = 'bold 14px "Hiragino Kaku Gothic ProN", sans-serif'; ctx.textAlign = 'center';
+            const pw = ctx.measureText(text).width + 32, ph = 30;
+            const cx = G.U.clamp(mx, pw / 2 + 6, w - pw / 2 - 6), cy = Math.max(ph / 2 + 6, my - 10 * ms - 9 - ph / 2);
+            ctx.fillStyle = 'rgba(52,38,12,.92)';
+            ctx.beginPath(); ctx.roundRect(cx - pw / 2, cy - ph / 2, pw, ph, ph / 2); ctx.fill();
+            ctx.strokeStyle = '#ffd75e'; ctx.lineWidth = 2; ctx.stroke();
+            ctx.fillStyle = '#ffe9a8'; ctx.fillText(text, cx, cy + 5);
             ctx.textAlign = 'left';
+            const tw = Math.max(pw, 64), th = 46;
+            addClick(cx - tw / 2, cy - th / 2, tw, th, () => G.game.interactWith(e));
+            // 相手の体(足元から印まで)。タップの判定に使う
+            S.prompt = { e, x: mx, half: 22 * ms, top: cy, bottom: fy + 16 * ms };
           }
         }
       }
@@ -636,32 +659,38 @@ G.ui = (() => {
   const drawWorldChange = (ctx, w, h) => {
     const d = S.worldChangeData;
     if (!d) return;
-    d.t += 1 / 60;
     ctx.fillStyle = `rgba(4,6,14,${Math.min(0.88, d.t * 2)})`;
     ctx.fillRect(0, 0, w, h);
     if (d.t < 0.4) return;
+    // 本文の行数から全体の高さを出し、低い画面でも「続行」が文章に重ならず画面内に収まるよう置く
+    ctx.font = '14px "Hiragino Kaku Gothic ProN", sans-serif';
+    const paras = d.lines.map(line => wrapLines(ctx, line, w - 48));
+    const bodyH = paras.reduce((n, ls) => n + ls.length * 22 + 6, 0);
+    const top = Math.max(26, Math.min(h * 0.3, (h - (90 + bodyH + 44)) / 2));
     ctx.textAlign = 'center';
     ctx.fillStyle = '#94ecd8'; ctx.font = '11px sans-serif';
-    ctx.fillText('— WORLD FLAG UPDATED —', w / 2, h * 0.3);
+    ctx.fillText('— WORLD FLAG UPDATED —', w / 2, top);
     ctx.fillStyle = '#fff'; ctx.font = 'bold 30px "Hiragino Mincho ProN", serif';
-    ctx.fillText(d.title, w / 2, h * 0.3 + 46);
+    ctx.fillText(d.title, w / 2, top + 46);
     ctx.font = '14px "Hiragino Kaku Gothic ProN", sans-serif';
     ctx.fillStyle = '#c8d8eb';
-    let y = h * 0.3 + 96;
-    for (const line of d.lines) {
-      for (const l of wrapLines(ctx, line, w - 48)) { ctx.fillText(l, w / 2, y); y += 22; }
+    let y = top + 90;
+    for (const ls of paras) {
+      for (const l of ls) { ctx.fillText(l, w / 2, y); y += 22; }
       y += 6;
     }
-    ctx.fillStyle = `rgba(255,255,255,${0.4 + 0.3 * Math.sin(Date.now() / 300)})`;
-    ctx.font = '12px sans-serif';
-    ctx.fillText('クリック / タップで続行', w / 2, h * 0.78);
+    if (d.t > WC_HOLD) { // 押しても閉じないうちは「続行」を見せない
+      ctx.fillStyle = `rgba(255,255,255,${0.6 + 0.3 * Math.sin(Date.now() / 300)})`;
+      ctx.font = 'bold 13px "Hiragino Kaku Gothic ProN", sans-serif';
+      ctx.fillText(G.input.touchMode ? 'タップで続行' : 'クリックか E キーで続行', w / 2, Math.min(h - 16, Math.max(h * 0.78, y + 20)));
+    }
     ctx.textAlign = 'left';
   };
 
   return {
     banner, exBanner, toast, chat, worldChange, dismissWorldChange, sosHint,
     update, draw, drawWorldChange, wrapText, wrapLines, bar,
-    beginClicks, addClick, handleTap,
+    beginClicks, addClick, handleTap, promptAt,
     tutorStart, tutorNote, tutorMove,
     openManual: () => G.dialog.open('操作マニュアル', G.input.touchMode ? [
       '【移動】画面の左側をドラッグ。',

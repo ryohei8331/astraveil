@@ -10,8 +10,14 @@ G.audio = (() => {
         bgmGain = ctx.createGain(); bgmGain.gain.value = 0.16; bgmGain.connect(master);
       } catch (e) { enabled = false; }
     }
-    if (ctx && ctx.state === 'suspended') ctx.resume();
+    resume();
     return !!ctx;
+  };
+  // iOSは着信・Siri・アプリ切替で 'interrupted' にもなる
+  const resume = () => {
+    if (!ctx || ctx.state === 'running' || ctx.state === 'closed') return;
+    const r = ctx.resume();
+    if (r && r.catch) r.catch(() => { });
   };
   const tone = (freq, dur, type = 'square', vol = 0.16, slide = 0, delay = 0) => {
     if (!enabled || !ensure()) return;
@@ -102,6 +108,11 @@ G.audio = (() => {
     if (m) startBgm(m);
     else mood = null;
   };
-  const toggle = () => { enabled = !enabled; return enabled; };
-  return { ensure, sfx, setMood, toggle, get enabled() { return enabled; } };
+  const setEnabled = on => { enabled = on; };
+  const toggle = () => {
+    enabled = !enabled;
+    G.settings.sound = enabled; G.settings.save();
+    return enabled;
+  };
+  return { ensure, resume, sfx, setMood, setEnabled, toggle, get enabled() { return enabled; } };
 })();

@@ -412,8 +412,8 @@ G.menus = (() => {
         ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(px + 12, yy, pw - 24, 40);
         ctx.fillStyle = '#eef2f8'; ctx.font = '12px "Hiragino Kaku Gothic ProN", sans-serif';
         ctx.fillText(meta ? `${meta.name} Lv.${meta.level} — ${meta.zone}(${meta.date})` : `スロット${i + 1}(空き)`, px + 22, yy + 25);
-        btn(ctx, px + pw - 160, yy + 6, 64, 28, '保存', () => { G.save.save(i); G.ui.toast(`スロット${i + 1}に保存した`); });
-        if (meta) btn(ctx, px + pw - 88, yy + 6, 64, 28, 'ロード', () => { close(); G.save.load(i); });
+        btn(ctx, px + pw - 160, yy + 6, 64, 28, '保存', () => G.save.askSave(i));
+        if (meta) btn(ctx, px + pw - 88, yy + 6, 64, 28, 'ロード', () => G.save.askLoad(i));
       }
       y += 12 + 3 * 46 + 16;
       btn(ctx, px + 16, y, 140, 32, '書き出し(JSON)', () => G.save.exportJson());
