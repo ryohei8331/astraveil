@@ -181,6 +181,8 @@ section('強敵を倒した直後に閉じても、報酬も結果も残る', ()
   const sure = g.G.DATA.enemies.kagachimaru.drops.filter(x => x.p >= 1).map(x => x.item);
   ok(!!d && sure.length > 0 && sure.every(i => i === 'stella' || d.player.inventory[i] > (JSON.parse(inv)[i] || 0)), `一点物も一緒に保存される(${sure})`);
   ok(!g.G.world.entities.some(e => e.kind === 'pickup' && !e.dead), '報酬が地面に取り残されない');
+  const g2 = boot(disk()); g2.start('アオイ'); g2.G.world.load('ruins', 16, 10); const b2 = g2.G.world.spawnEnemy('kagachimaru', g2.G.player.x + 120, g2.G.player.y);
+  g2.G.player.dead = true; b2.hp = 0; b2.die(); ok(g2.G.player.inventory.scroll_setsuna > 0, '相討ちで倒れても報酬は受け取れる');
 });
 
 section('導入の会話の途中で閉じても、最初の依頼が受けられる', () => {

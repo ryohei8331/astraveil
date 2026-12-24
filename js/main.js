@@ -64,7 +64,7 @@ G.game = {
   // 地面に残った戦利品を手元へ(地面の物は保存されないので、保存の前に拾い切る)
   collectDrops() {
     const got = {};
-    if (!this.playing()) return got;
+    if (!G.player || this.modeStack[0] !== 'play') return got; // 相討ちで倒れていても報酬は渡す
     for (const e of G.world.entities) {
       if (e.kind !== 'pickup' || e.dead) continue;
       e.dead = true; got[e.item] = (got[e.item] || 0) + e.qty;

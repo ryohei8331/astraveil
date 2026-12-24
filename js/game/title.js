@@ -56,10 +56,11 @@ G.title = (() => {
   };
 
   const drawLogo = (ctx, w, h) => {
+    const size = Math.min(58, w * 0.09);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#94ecd8'; ctx.font = '13px sans-serif';
-    ctx.fillText('— 星鋼紀崩壊より、千年 —', w / 2, h * 0.2);
-    ctx.font = `bold ${Math.min(58, w * 0.09)}px "Hiragino Mincho ProN", serif`;
+    ctx.fillText('— 星鋼紀崩壊より、千年 —', w / 2, Math.min(h * 0.2, h * 0.3 - size - 4));
+    ctx.font = `bold ${size}px "Hiragino Mincho ProN", serif`;
     ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(0,0,0,.6)';
     ctx.strokeText('ASTRAVEIL', w / 2, h * 0.3);
     const lg = ctx.createLinearGradient(w / 2 - 150, 0, w / 2 + 150, 0);
@@ -91,11 +92,15 @@ G.title = (() => {
       ctx.fillStyle = `rgba(255,255,255,${0.3 + 0.5 * Math.abs(Math.sin(S.t + st.tw))})`;
       ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, 7); ctx.fill();
     }
-    ctx.fillStyle = '#dce1ff';
-    ctx.beginPath(); ctx.arc(w * 0.78, h * 0.22, 42, 0, 7); ctx.fill();
-    ctx.fillStyle = 'rgba(180,190,230,.5)';
-    ctx.beginPath(); ctx.arc(w * 0.78 - 12, h * 0.22 - 8, 8, 0, 7); ctx.fill();
-    ctx.beginPath(); ctx.arc(w * 0.78 + 14, h * 0.22 + 12, 5, 0, 7); ctx.fill();
+    const front = ['main', 'connecting'].includes(S.step);
+    if (front) { // 月は題字の上に。一覧の画面では文字やボタンに重なるので出さない
+      const mr = Math.min(42, h * 0.1), mx = w * 0.84, my = mr + 14;
+      ctx.fillStyle = '#dce1ff';
+      ctx.beginPath(); ctx.arc(mx, my, mr, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(180,190,230,.5)';
+      ctx.beginPath(); ctx.arc(mx - mr * 0.28, my - mr * 0.19, mr * 0.19, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(mx + mr * 0.33, my + mr * 0.28, mr * 0.12, 0, 7); ctx.fill();
+    }
     ctx.fillStyle = '#05070f';
     ctx.beginPath(); ctx.moveTo(0, h);
     for (let x = 0; x <= w; x += 20) ctx.lineTo(x, h * 0.82 + Math.sin(x * 0.01 + 2) * 24 - G.U.hash2(x, 1) * 30);
@@ -106,7 +111,8 @@ G.title = (() => {
     ctx.fillStyle = `rgba(148,236,216,${0.3 + 0.2 * Math.sin(S.t * 2)})`;
     ctx.fillRect(w * 0.15 + 7, h * 0.52, 4, 4);
 
-    if (['main', 'connecting'].includes(S.step)) drawLogo(ctx, w, h);
+    if (front) drawLogo(ctx, w, h);
+    else { ctx.fillStyle = 'rgba(8,12,28,.6)'; ctx.fillRect(0, 0, w, h); } // 星と景色を沈めて文字を読みやすく
 
     // 下の段(戻るなど)は画面の下端に固定し、残りの高さに中身を収める
     const si = G.input.safe(), topY = si.top + 8, footY = h - Math.max(si.bottom, 24) - 44;
@@ -145,9 +151,9 @@ G.title = (() => {
     }
     if (S.step === 'chars') {
       const roster = G.save.roster();
-      const cardW = Math.min(560, w - si.left - si.right - 24), cx = w / 2 - cardW / 2;
+      const cols = w >= 700 ? 2 : 1, cardW = Math.min(cols === 2 ? 760 : 560, w - si.left - si.right - 24), cx = w / 2 - cardW / 2;
       const wide = cardW >= 520, listY = topY + 62, listEnd = wide ? footY - 6 : footY - 50; // 狭い画面では読み込みボタンを1段上へ
-      const cardH = 62, per = Math.max(1, Math.floor((listEnd - listY) / (cardH + 6)));
+      const cardH = 62, per = cols * Math.max(1, Math.floor((listEnd - listY) / (cardH + 6)));
       const pages = Math.max(1, Math.ceil(roster.length / per));
       S.page = Math.min(S.page, pages - 1);
       heading(ctx, 'キャラクター選択' + (pages > 1 ? `  ${S.page + 1} / ${pages}` : ''), w, topY + 26);
@@ -160,14 +166,15 @@ G.title = (() => {
       ctx.fillText('このブラウザの中だけに保存される', w / 2, topY + 55);
       ctx.textAlign = 'left';
       roster.slice(S.page * per, (S.page + 1) * per).forEach((m, i) => {
-        const ry = listY + i * (cardH + 6), tw = cardW - 84 - 28;
-        btn(ctx, cx, ry, cardW - 84, cardH, '', () => G.save.load(m.key));
+        const one = (cardW - 10 * (cols - 1)) / cols, tw = one - 84 - 28;
+        const rx = cx + (i % cols) * (one + 10), ry = listY + Math.floor(i / cols) * (cardH + 6);
+        btn(ctx, rx, ry, one - 84, cardH, '', () => G.save.load(m.key));
         ctx.fillStyle = '#eef2f8'; ctx.font = 'bold 14px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(fit(ctx, `${m.name}  Lv.${m.level}${m.clan ? '  ' + m.clan : ''}`, tw), cx + 14, ry + 21);
+        ctx.fillText(fit(ctx, `${m.name}  Lv.${m.level}${m.clan ? '  ' + m.clan : ''}`, tw), rx + 14, ry + 21);
         ctx.fillStyle = '#b4bdcc'; ctx.font = '11px sans-serif';
-        ctx.fillText(fit(ctx, `${m.zone} / 討伐 ${m.kills} / 名声 ${m.fame} / ${m.playMin}分`, tw), cx + 14, ry + 38);
-        ctx.fillText(fit(ctx, `前回: ${m.date}`, tw), cx + 14, ry + 53);
-        btn(ctx, cx + cardW - 78, ry + 8, 78, 46, '削除', () => G.dialog.openChoice('キャラクターの削除', [
+        ctx.fillText(fit(ctx, `${m.zone} / 討伐 ${m.kills} / 名声 ${m.fame} / ${m.playMin}分`, tw), rx + 14, ry + 38);
+        ctx.fillText(fit(ctx, `前回: ${m.date}`, tw), rx + 14, ry + 53);
+        btn(ctx, rx + one - 78, ry + 8, 78, 46, '削除', () => G.dialog.openChoice('キャラクターの削除', [
           `「${m.name} Lv.${m.level}」を削除する? 元には戻せない。`,
         ], [{ label: 'やめる', cancel: true }, { label: '削除する', fn: () => G.save.removeChar(m.key) }]), { size: 12 });
       });
