@@ -142,9 +142,22 @@ G.game = {
     G.save.save('auto');
   },
 
+  interactWith(e) {
+    if (G.ui.tutorNote && e.kind === 'npc') G.ui.tutorNote('talk');
+    e.interact(G.player);
+  },
+  // 指の下にいる話し相手。頭上に印が出ていて手の届く相手だけ、敵が近くにいないときだけ
+  talkTarget(sx, sy) {
+    if (this.mode !== 'play' || !G.player || G.player.dead) return null;
+    if (G.world.near(G.player.x, G.player.y, 130, e => e.kind === 'enemy').length) return null;
+    return G.ui.promptAt(sx, sy);
+  },
+
   // 世界内クリック: カーソル直下のNPC/宝箱/看板をそのまま調べる(直感操作)
   clickWorld(sx, sy) {
     if (this.mode !== 'play' || !G.player || G.player.dead) return false;
+    const marked = this.talkTarget(sx, sy); // 頭や名前をクリックしても届くように
+    if (marked) { this.interactWith(marked); return true; }
     let wx, wy;
     if (G.R3D && G.R3D.active()) {
       const mw = G.R3D.mouseWorld();
@@ -160,8 +173,7 @@ G.game = {
       G.ui.toast('少し遠い——近づいてからもう一度');
       return true; // 攻撃の暴発は防ぐ
     }
-    if (G.ui.tutorNote && e.kind === 'npc') G.ui.tutorNote('talk');
-    e.interact(p);
+    this.interactWith(e);
     return true;
   },
 
