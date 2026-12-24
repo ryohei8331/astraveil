@@ -37,7 +37,7 @@ G.Combat = (() => {
     }
 
     let dmg;
-    if (opt.useLUC || p.hasBuff('shirogane')) {
+    if (opt.useLUC || (p.hasBuff('shirogane') && !opt.magic)) {
       // 銀の御手: 参照ステータスをLUCに置換。分散が非常に大きい
       dmg = base * (1 + s.LUC * 0.035) * G.U.rnd(0.3, 2.2);
     } else if (opt.magic) {
@@ -67,7 +67,7 @@ G.Combat = (() => {
       p.buffs.splice(p.buffs.indexOf(ctrB), 1);
       G.fx.float(e.x, e.y - 48, '返し技!', { color: '#c9a0ff', size: 13 });
     }
-    for (const hid of p.hotbar) {
+    for (const hid of new Set(p.hotbar)) { // 同じスキルを複数枠に入れても1回だけ
       const sk = hid && G.DATA.skills[hid];
       if (!sk || !sk.unique) continue;
       if (sk.gen === 'hunger' && p.hunger <= 25 && !opt.magic) dmg *= 1 + sk.params.m1 / 100;

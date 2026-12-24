@@ -186,6 +186,119 @@ section('スキルと装備の説明どおりの効果がある', () => {
   ok(!/スキル上限/.test(st) && !promised.length, `「スキル上限」の説明が残っていない ${promised.join()}`);
 });
 
+// 会話を最後まで送る。通った台詞を返す
+const talkOut = () => { const out = []; for (let i = 0; i < 200 && G.dialog.active; i++) { out.push(...texts().map(t => t.s)); push('interact'); } return out.join(''); };
+const goNear = (zone, pred) => {
+  G.world.load(zone, 2, 2); G.world.S.spawnRecs.length = 0; frames(1); clear();
+  const e = G.world.entities.find(pred); G.player.x = e.x; G.player.y = e.y + 20; frames(1); return e;
+};
+const zoneOf = npc => Object.entries(G.DATA.zones).find(([, z]) => (z.npcs || []).some(n => (n.id || n) === npc))[0];
+
+section('書見のロータスの依頼は、先に掘っていても達成できる', () => {
+  const Q = G.quests, met = () => goNear(zoneOf('recruit_shoken'), e => e.id === 'recruit_shoken');
+  const dig = (zone, flag) => { goNear(zone, e => e.kind === 'prop' && Math.abs(e.x - G.DATA.zones[zone].props.find(q => q.flagId === flag).x * 32 - 16) < 1 && e.interact); push('interact'); frames(2); };
+  const join = () => { Q.completed.q_ruins_probe = true; G.Social.join('書見のロータス'); clear(); };
+  // 入団前に沼の2箇所を掘り終えている
+  seed(5); let p = fresh(); p.inventory.shovel = 1;
+  dig('numano', 'dig_nm1'); dig('numano', 'dig_nm2');
+  ok(Q.flags.dig_nm1 && Q.flags.dig_nm2, '沼の2箇所を掘った');
+  ok((p.growthGained.LUC || 0) >= 1, `発掘の行動成長が起きる(LUC+${p.growthGained.LUC || 0})`);
+  join(); const st0 = p.stella;
+  met(); push('interact'); talkOut(); frames(5); clear();
+  ok(Q.completed.cq_shoken && p.stella >= st0 + 1500, '受けたその場で達成になり、報酬が出る');
+  // 旧版で受注したまま詰まっているセーブ: 話しかければ達成になる
+  p = fresh(); p.inventory.shovel = 1; join(); Q.flags.dig_nm1 = Q.flags.dig_nm2 = true; Q.start('cq_shoken'); Q.active.cq_shoken.n = 1; clear();
+  G.save.save('auto'); G.save.load('auto'); frames(2); clear();
+  met(); push('interact'); talkOut(); frames(5); clear();
+  ok(Q.completed.cq_shoken, '詰まっていたセーブも、もう一度話しかければ達成になる');
+  // ふつうの順番: 受注してから2箇所掘る
+  p = fresh(); p.inventory.shovel = 1; join();
+  met(); push('interact'); talkOut(); clear();
+  ok(Q.active.cq_shoken && !Q.completed.cq_shoken, '掘っていなければ、ふつうに受注する');
+  dig('numano', 'dig_nm1'); const half = !Q.completed.cq_shoken; dig('numano', 'dig_nm2');
+  ok(half && Q.completed.cq_shoken, '受注後に2箇所掘っても達成になる');
+  clear();
+});
+
+section('同じスキルを複数の枠に入れられない', () => {
+  seed(9); const p = fresh(); arena(); p.skillsKnown = ['tengu']; p.hotbar = [null, null, null, null];
+  G.menus.openTab('skills'); frames(2);
+  for (let i = 0; i < 4; i++) {
+    const b = texts().find(t => t.s === 'セット'); tap(b.x, b.y - 3);
+    const slot = texts().find(t => t.s === String(i + 1) && t.y > 100 && t.y < 300); tap(slot.x + 18, slot.y + 12);
+  }
+  ok(p.hotbar.filter(id => id === 'tengu').length === 1 && p.hotbar[3] === 'tengu', `順に4枠へセットしても1つだけ [${p.hotbar.map(x => x || '-')}]`);
+  clear();
+  // 特効スキルの重ねがけ
+  p.customSkills = [{ tpl: 'slayer', sub: 'rust_walker', name: '試験特効', params: { m1: 35 } }];
+  p.skillsKnown = ['gen_slayer_rust_walker']; p.hotbar = ['gen_slayer_rust_walker', 'gen_slayer_rust_walker', 'gen_slayer_rust_walker', 'gen_slayer_rust_walker'];
+  G.save.save('auto'); G.save.load('auto'); frames(2); clear();
+  const q = G.player; ok(q.hotbar.filter(Boolean).length === 1, '重複したセーブは読み込みで1つに直る');
+  const avg = bar => { arena(); q.hotbar = bar; const e = target(30); let s = 0; for (let i = 0; i < 600; i++) s += G.Combat.playerHit(e, {}) || 0; const d = (1e6 - e.hp) / 600; e.dead = true; return d; };
+  const id = 'gen_slayer_rust_walker', one = avg([id, null, null, null]), four = avg([id, id, id, id]);
+  ok(Math.abs(four / one - 1) < 0.15, `4枠に入れても威力は1枠と同じ(${one.toFixed(1)} / ${four.toFixed(1)})`);
+});
+
+section('銀の御手の最中も魔法は弱くならない', () => {
+  seed(21); const p = fresh(); arena(); p.level = 20;
+  const burn = buff => { arena(); p.element = 'fire'; if (buff) { p.hotbar = ['shirogane', null, null, null]; p.mp = p.mpMax; push('skill1'); } const on = p.hasBuff('shirogane');
+    let s = 0; for (let i = 0; i < 25; i++) { const e = target(60); p.facing = 0; p.mp = p.mpMax; if (buff) p.addBuff('shirogane', 8); const up = hold('magic'); frames(60); up(); frames(40); s += 1e6 - e.hp; e.dead = true; } return { s, on }; };
+  const a = burn(false), b = burn(true);
+  ok(b.on && b.s > a.s * 0.9, `火の魔法の合計ダメージ 通常${Math.round(a.s)} / 銀の御手${Math.round(b.s)}`);
+});
+
+section('雷の固有スキルは目の前の敵に当たる', () => {
+  seed(31); const p = fresh(); G.SkillForge.forge('elemsoul_volt'); const id = 'gen_elemsoul_volt';
+  for (const d of [20, 40, 100, -100, -200]) {
+    arena(); p.hotbar = [id, null, null, null]; p.mp = Math.max(30, p.mpMax); const e = target(d); push('skill1'); frames(60);
+    ok(e.hp < 1e6, `${d < 0 ? '背後' : '正面'}${Math.abs(d)}pxの敵に落雷(${1e6 - Math.round(e.hp)}ダメージ)`);
+  }
+  arena(); p.hotbar = [id, null, null, null]; p.mp = Math.max(30, p.mpMax);
+  const hidden = target(30); hidden.untargetable = true; const near = target(150); push('skill1'); frames(60);
+  ok(near.hp < 1e6, '潜っている敵ではなく、当たる敵を狙う');
+});
+
+section('穴の上で保存しても、読み込みで落ちない', () => {
+  const id = Object.keys(G.DATA.zones).find(k => G.DATA.zones[k].map.some(r => r.includes('_')) && (G.DATA.zones[k].fallHeight || 0) > 5);
+  const map = G.DATA.zones[id].map; let from = null;
+  for (let y = 0; y < map.length && !from; y++) for (let x = 2; x < map[y].length - 5; x++) if (map[y][x + 1] === '_' && map[y][x + 2] === '_' && !G.world.isSolidFor(map[y][x], null) && map[y][x] !== '_' && map[y][x] !== 'l') { from = [x, y]; break; }
+  const p = fresh(); G.world.load(id, from[0], from[1]); G.world.S.spawnRecs.length = 0; G.world.S.entities.length = 0; clear();
+  p.hotbar = ['tengu', null, null, null]; p.facing = 0; frames(2); const x0 = p.x, y0 = p.y;
+  push('skill1'); let n = 0; while (G.world.tileUnder(p) !== '_' && n++ < 60) frames(1);
+  ok(p.airborne && G.world.tileUnder(p) === '_', `${G.DATA.zones[id].name}: 跳躍中に穴の上`);
+  p.hp = p.hpMax; G.save.save('auto'); G.save.load('auto'); const q = G.player, h = q.hp; q.invulnT = 0; frames(60); clear();
+  ok(!q.dead && q.hp >= h && G.U.dist(q.x, q.y, x0, y0) < 40, `足場に戻って再開する(HP ${h}→${Math.round(q.hp)})`);
+  // 旧版で壁の角(0,0)に飛ばされたセーブ
+  for (const z of Object.keys(G.DATA.zones).filter(k => G.DATA.zones[k].map.some(r => r.includes('_')))) {
+    fresh(); G.world.load(z, from[0], from[1]); G.player.x = G.player.y = 0; G.player.airborne = false; G.player.lastSafe = { x: 0, y: 0 }; G.player.hp = G.player.hpMax;
+    G.save.save('auto'); G.save.load('auto'); const r = G.player; G.world.S.spawnRecs.length = 0; r.hotbar = [null, null, null, null];
+    const c = G.world.tileUnder(r);
+    // 狭い隙間に取り残されていないか(出口まで歩けるか、広い地面にいる)
+    const W = G.world, T = 32, seen = new Set(), st = [[Math.floor(r.x / T), Math.floor(r.y / T)]]; let out = false;
+    while (st.length) { const [x, y] = st.pop(), k = x + ',' + y; if (seen.has(k)) continue; seen.add(k); if ((W.zone.props || []).some(e => e.type === 'portal' && e.x === x && e.y === y) || (W.zone.exits || []).some(e => x >= e.x && x < e.x + (e.w || 1) && y >= e.y && y < e.y + (e.h || 1))) { out = true; break; } for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const t = W.tile(x + a, y + b); if (!W.isSolidFor(t, null) && t !== '_') st.push([x + a, y + b]); } }
+    ok(!W.isSolidFor(c, null) && c !== '_' && (out || seen.size > 150), `${W.zone.name}: 壁の角にいたセーブも、ふつうに歩ける場所に戻る`);
+  }
+});
+
+section('固有スキルが別のキャラと混ざらない', () => {
+  seed(41); fresh('アリス'); G.SkillForge.forge('counter');
+  G.player.customSkills[0].name = 'アリスの技'; G.player.customSkills[0].params.m1 = 178; G.save.save('auto'); const keyA = G.save.activeKeyOf();
+  G.save.load(keyA); clear();
+  ok(G.DATA.skills.gen_counter.name === 'アリスの技', 'アリスの固有スキル');
+  fresh('ボブ'); ok(!G.DATA.skills.gen_counter, '新しいキャラには引き継がれない');
+  G.SkillForge.forge('counter'); const mine = G.player.customSkills[0];
+  ok(G.DATA.skills.gen_counter.name === mine.name && G.DATA.skills.gen_counter.params.m1 === mine.params.m1, `ボブの固有スキルは自分のもの(${mine.name} +${mine.params.m1}%)`);
+  G.save.save('auto'); G.save.load(keyA); clear();
+  G.menus.openTab('skills'); const t = texts().map(x => x.s).filter(x => x.includes('【パッシブ】')).join(' '); clear();
+  ok(t.includes('アリスの技') && !t.includes(mine.name), 'キャラを切り替えると、そのキャラの技名が出る');
+});
+
+section('MP切れの表示が重ならない', () => {
+  const p = fresh(); arena(); let n = 0; const f = G.fx.float; G.fx.float = (x, y, s, o) => { if (/MPが尽き/.test(s)) n++; f(x, y, s, o); };
+  const up = hold('magic'); for (let i = 0; i < 120; i++) { p.mp = 0; p.magicCharge = null; frames(1); } up(); G.fx.float = f;
+  ok(n >= 1 && n <= 4, `2秒押しても表示は${n}回`);
+});
+
 ok(G.game.errorCount === injected, `ゲームループ内の例外なし(想定外 ${G.game.errorCount - injected}件)`);
 if (G.game.errorCount !== injected) console.log(logged.slice(0, 5).join('\n'));
 console.log(fails ? `\n❌ 失敗 ${fails}件` : '\n✅ 全テスト合格');

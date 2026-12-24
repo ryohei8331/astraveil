@@ -252,7 +252,7 @@ G.menus = (() => {
         const x = px + 16 + i * 56;
         const id = p.hotbar[i];
         btn(ctx, x, cy + 10, 48, 44, id ? G.DATA.skills[id].icon : '—', () => {
-          if (S.assign) { p.hotbar[i] = S.assign; S.assign = null; G.audio.sfx('open'); }
+          if (S.assign) { p.hotbar = p.hotbar.map((s, j) => s === S.assign && j !== i ? null : s); p.hotbar[i] = S.assign; S.assign = null; G.audio.sfx('open'); }
           else if (id) { p.hotbar[i] = null; G.audio.sfx('ui'); }
         }, { active: !!S.assign, size: 20 });
         ctx.fillStyle = '#9aa3b2'; ctx.font = '9px sans-serif';
