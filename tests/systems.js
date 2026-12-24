@@ -119,6 +119,26 @@ section('1フレームの例外でゲーム全体が止まらない', () => {
   ok(logged.filter(s => s.includes('わざと: 更新')).length === 1, '同じ例外のログは1回だけ');
 });
 
+section('食べ物をあげた魔物の枠が空き、また湧いてくる', () => {
+  for (const [label, roll] of [['仲間になった', 0], ['立ち去った', 0.99]]) {
+    seed(3); const p = fresh();
+    G.world.load('alba_field', 2, 13); frames(60 * 20);
+    const slimes = () => G.world.enemies().filter(e => e.defId === 'slime');
+    const all = slimes(), n0 = all.length;
+    for (const e of all) {
+      p.hp = p.hpMax; p.inventory.meat_skewer = 1; e.update = noop; e.hp = 1; p.x = e.x + 20; p.y = e.y;
+      push('interact');
+      const r = Math.random; Math.random = () => roll; while (G.dialog.active) G.dialog.advance(); Math.random = r;
+      frames(60);
+    }
+    ok(n0 >= 3 && all.every(e => e.dead) && G.Pet.list.length === (roll ? 0 : n0), `${label}: スライム${n0}体が退場`);
+    G.Pet.reset(); for (const e of G.world.entities) if (e.kind === 'pet') e.dead = true; // 仲間が新しい敵を倒してしまわないように
+    p.x = 2.5 * 32; p.y = 13.5 * 32;
+    for (let i = 0; i < 90; i++) { p.hp = p.hpMax; frames(60); }
+    ok(slimes().length === n0, `${label}: しばらくすると元の数に戻る(${slimes().length}/${n0})`);
+  }
+});
+
 ok(G.game.errorCount === injected, `ゲームループ内の例外なし(想定外 ${G.game.errorCount - injected}件)`);
 if (G.game.errorCount !== injected) console.log(logged.slice(0, 5).join('\n'));
 console.log(fails ? `\n❌ 失敗 ${fails}件` : '\n✅ 全テスト合格');
