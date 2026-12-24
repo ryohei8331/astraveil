@@ -105,7 +105,7 @@ G.Pet = (() => {
         const foes = G.world.enemies();
         this.target = null; let best = 240;
         for (const f of foes) {
-          if (f.untargetable || f.dormant) continue;
+          if (f.untargetable || f.dormant || G.Enemy.peaceful(f)) continue;
           const d = G.U.dist(this.x, this.y, f.x, f.y);
           if (d < best) { best = d; this.target = f; }
         }

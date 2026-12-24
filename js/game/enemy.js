@@ -17,6 +17,8 @@ G.Enemy = (() => {
     e.facing = a;
     return G.world.moveEntity(e, Math.cos(a) * spd * dt, Math.sin(a) * spd * dt);
   };
+  // 手を出すまで戦わない相手(月兎・調停者)。仲間モンスターや救援フレンドは勝手に襲わない
+  const peaceful = e => (e.def.ai === 'rabbit_unique' || e.def.ai === 'dragon') && !e.hostile;
   const effSpeed = e => e.speed * (e.slowT > 0 ? 0.5 : 1) * (e.enrage ? 1.4 : 1);
   const contact = (e, mult = 1, label) => {
     const p = G.player;
@@ -919,7 +921,7 @@ G.Enemy = (() => {
 
   // データファイルから新AIアーキタイプを追加できるように公開
   return {
-    create, spawnPoisonPool, AIS, bossStart,
+    create, spawnPoisonPool, AIS, bossStart, peaceful,
     helpers: { pickTarget, seek, effSpeed, contact, startLunge, chaseAndLunge, idleWander },
   };
 })();
