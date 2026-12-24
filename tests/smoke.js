@@ -487,6 +487,7 @@ const findEnt = pred => G.world.entities.find(pred);
   G.menus.close();
   frames(30);
 
+  ok(G.game.errorCount === 0, `ゲームループ内の例外なし(${G.game.errorCount}件)`);
   console.log(failures === 0 ? '\n✅ 全テスト合格' : `\n❌ 失敗 ${failures}件`);
   process.exit(failures === 0 ? 0 : 1);
 })().catch(e => { console.error('FAIL: uncaught', e); process.exit(1); });

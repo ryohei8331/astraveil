@@ -98,15 +98,17 @@ G.Skills = (() => {
     if (!sk) return;
     if (sk.type === 'passive') { G.ui.toast(`${sk.name} はパッシブ(装備するだけで発動)`); return; }
     if (p.cooldowns[id] > 0) { G.fx.float(p.x, p.y - 34, 'クールダウン中', { color: '#9aa3b2', size: 11 }); return; }
-    const c = sk.cost || {};
+    const c = { ...sk.cost };
+    if (p.hasBuff('gen_sprint')) c.stm = 0; // 固有: 韋駄天系の最中は消費なし
+    const hpCost = c.hpPct ? Math.max(1, Math.round(p.hp * c.hpPct / 100)) : 0; // 「現在HPの○%」
     if (c.stm && p.stm < c.stm) { G.fx.float(p.x, p.y - 34, 'STM不足', { color: '#9aa3b2', size: 11 }); return; }
     if (c.mp && p.mp < c.mp) { G.fx.float(p.x, p.y - 34, 'MP不足', { color: '#9aa3b2', size: 11 }); return; }
-    if (c.hpPct && p.hp <= p.hpMax * c.hpPct / 100 + 1) { G.fx.float(p.x, p.y - 34, 'HPが足りない', { color: '#ff6b6b', size: 11 }); return; }
+    if (hpCost && p.hp <= hpCost) { G.fx.float(p.x, p.y - 34, 'HPが足りない', { color: '#ff6b6b', size: 11 }); return; }
     if (sk.use(p)) {
       if (G.ui.tutorNote) G.ui.tutorNote('skill');
       if (c.stm) { p.stm -= c.stm; p.stmDelay = 0.6; }
       if (c.mp) p.mp -= c.mp;
-      if (c.hpPct) p.hp -= Math.round(p.hpMax * c.hpPct / 100);
+      if (hpCost) p.hp -= hpCost;
       p.cooldowns[id] = sk.cd || 1;
       G.fx.float(p.x, p.y - 40, sk.name, { color: '#8fd0ff', size: 12 });
     }

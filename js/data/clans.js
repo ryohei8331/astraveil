@@ -13,13 +13,21 @@
         if (So.clan === clanName) {
           const qid = So.clanQuestId ? So.clanQuestId() : null;
           const QD = qid && G.DATA.quests[qid];
+          // すでに条件を満たしている依頼は、話しかけた時点で達成にする
+          const settle = () => {
+            const a = G.quests.active[qid], st = a && QD.stages[a.stage];
+            if (!st || !st.met || !st.met()) return false;
+            G.dialog.open(npc.def.name, [st.metText], () => G.quests.advance(qid));
+            return true;
+          };
           if (QD && !G.quests.completed[qid] && !G.quests.active[qid]) {
             G.dialog.open(npc.def.name, [
               `${p.name}、ちょうどいい。クランから依頼だ。`,
               `【${QD.name}】—— ${QD.stages[0].text}`,
               '受けてくれるな?(受注される)',
-            ], () => G.quests.start(qid));
+            ], () => { G.quests.start(qid); settle(); });
           } else if (QD && G.quests.active[qid]) {
+            if (settle()) return;
             G.dialog.open(npc.def.name, [
               `依頼の途中だな: ${QD.stages[G.quests.active[qid].stage].text}`,
               '期待してるぞ。',

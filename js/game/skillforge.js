@@ -97,7 +97,10 @@ G.SkillForge = (() => {
       desc: s => `${G.Magic.ELEMENTS[el].name}属性の深奥。詠唱不要で威力${s.m1}の極大魔法を放つ。使い込んだ属性だけが応える。`,
       use: (p, s) => {
         const a = p.facing;
-        if (el === 'volt') { G.Magic.skyStrike(p.x + Math.cos(a) * 100, p.y + Math.sin(a) * 100, s.m1); }
+        if (el === 'volt') {
+          const t = G.Magic.nearestFoe(p) || { x: p.x + Math.cos(a) * 100, y: p.y + Math.sin(a) * 100 };
+          G.Magic.skyStrike(t.x, t.y, s.m1);
+        }
         else {
           for (let i = -2; i <= 2; i++) {
             G.Magic.spawnProj({
@@ -134,7 +137,6 @@ G.SkillForge = (() => {
   const instantiate = spec => {
     const tpl = TEMPLATES[spec.tpl] || (spec.tpl === 'slayer' ? null : null);
     const id = specId(spec);
-    if (G.DATA.skills[id]) return id;
     if (spec.tpl === 'slayer') {
       G.DATA.skills[id] = {
         id, name: spec.name, icon: NAMES.slayer.icon, type: 'passive', unique: true,
@@ -196,13 +198,17 @@ G.SkillForge = (() => {
     }
   };
 
+  // 別のキャラの固有スキルを消す
+  const reset = () => { for (const id of Object.keys(G.DATA.skills)) if (id.startsWith('gen_')) delete G.DATA.skills[id]; };
+
   // ロード時: 保存されたスペックを再登録
   const restore = p => {
+    reset();
     for (const spec of (p.customSkills || [])) instantiate(spec);
     // 登録に失敗した(データ消滅)スキルをホットバーから掃除
-    p.hotbar = p.hotbar.map(id => (id && !G.DATA.skills[id]) ? null : id);
+    p.hotbar = p.hotbar.map((id, i) => (id && (!G.DATA.skills[id] || p.hotbar.indexOf(id) !== i)) ? null : id); // 重複も1つに
     p.skillsKnown = p.skillsKnown.filter(id => G.DATA.skills[id]);
   };
 
-  return { check, forge, restore, TEMPLATES };
+  return { check, forge, reset, restore, TEMPLATES };
 })();

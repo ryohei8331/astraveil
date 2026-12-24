@@ -16,6 +16,11 @@ G.Combat = (() => {
     return { base, wtype, profMul, weapon: w };
   };
 
+  // 振りの速さ: 双刃と拳は手数で押す。STRの足りない重い武器は振り遅れる(レベルでも慣れる)
+  const SWING = { dual: 0.72, fist: 0.8 };
+  const tooHeavy = w => !!(w && w.reqSTR && G.player.stats.STR + G.player.level - 1 < w.reqSTR);
+  const swingMul = w => (SWING[w ? w.wtype : 'fist'] || 1) * (tooHeavy(w) ? 1.25 : 1);
+
   // プレイヤー → 敵
   const playerHit = (e, opt = {}) => {
     const p = G.player;
@@ -32,7 +37,7 @@ G.Combat = (() => {
     }
 
     let dmg;
-    if (opt.useLUC || p.hasBuff('shirogane')) {
+    if (opt.useLUC || (p.hasBuff('shirogane') && !opt.magic)) {
       // 銀の御手: 参照ステータスをLUCに置換。分散が非常に大きい
       dmg = base * (1 + s.LUC * 0.035) * G.U.rnd(0.3, 2.2);
     } else if (opt.magic) {
@@ -62,7 +67,7 @@ G.Combat = (() => {
       p.buffs.splice(p.buffs.indexOf(ctrB), 1);
       G.fx.float(e.x, e.y - 48, '返し技!', { color: '#c9a0ff', size: 13 });
     }
-    for (const hid of p.hotbar) {
+    for (const hid of new Set(p.hotbar)) { // 同じスキルを複数枠に入れても1回だけ
       const sk = hid && G.DATA.skills[hid];
       if (!sk || !sk.unique) continue;
       if (sk.gen === 'hunger' && p.hunger <= 25 && !opt.magic) dmg *= 1 + sk.params.m1 / 100;
@@ -135,17 +140,17 @@ G.Combat = (() => {
       }
       return;
     }
-    if (p.airborne && !opt.aoe && !opt.pure) { // 天狗跳び中は無敵(仕様)
+    if (p.airborne && !opt.pure) { // 天狗跳び中は無敵(仕様)。尾薙ぎや急降下も跳び越えられる
       G.fx.float(p.x, p.y - 30, '回避', { color: '#7ee0a3', size: 12 });
       return;
     }
     const s = p.stats;
     const armor = p.armorTotal();
-    let dmg = raw * (100 / (100 + armor * 3));
-    // 透過ダメージ: VITが低いと防具が無事でも衝撃が内部へ届く
-    const pen = raw * Math.max(0, 0.22 - s.VIT * 0.003);
-    let penetrated = false;
-    if (pen > dmg) { dmg = pen; penetrated = true; }
+    const cut = 100 / (100 + armor * 3);
+    // 透過ダメージ: 防具が止めた分の一部が体に届く。VITが高いほど減り、40でなくなる
+    const through = (1 - cut) * Math.max(0, 0.5 - s.VIT * 0.0125);
+    let dmg = raw * (cut + through);
+    const penetrated = !opt.pure && through >= 0.1; // 無視できない量のときだけ知らせる
     if (opt.pure) dmg = raw; // 地形ダメージ等は軽減不可
     dmg = Math.max(1, Math.round(dmg * G.U.rnd(0.9, 1.1)));
 
@@ -163,5 +168,5 @@ G.Combat = (() => {
     else if (p.hp / p.hpMax < 0.2) G.ui.sosHint();
   };
 
-  return { playerHit, hitPlayer, playerAtk };
+  return { playerHit, hitPlayer, playerAtk, tooHeavy, swingMul };
 })();

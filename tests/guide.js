@@ -325,5 +325,6 @@ ok(G.Guide.next().clear === true && G.Guide.recordCount() === 6, '六つの記�
 ok(new Set(guideLog).size === guideLog.length, '同じ案内に戻らない');
 G.Combat.hitPlayer = hitPlayer0;
 
+ok(G.game.errorCount === 0, `ゲームループ内の例外なし(${G.game.errorCount}件)`);
 console.log(fails ? `\n❌ 失敗 ${fails}件` : '\n✅ 全テスト合格');
 process.exit(fails ? 1 : 0);

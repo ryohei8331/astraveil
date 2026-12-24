@@ -73,16 +73,14 @@ G.Items = (() => {
       G.audio.sfx('curse');
       return false;
     }
-    if (it.reqSTR && p.base.STR + (p.level - 1) < it.reqSTR) {
-      // STR不足でも装備は可能だが激重(仕様: STRは重量武器の扱いに関与)
-      G.ui.toast(`重すぎる…(推奨STR${it.reqSTR})。振りが極端に遅くなる`);
-    }
     const prev = p.equipment[slot];
     if (prev) p.inventory[prev] = (p.inventory[prev] || 0) + 1;
     p.equipment[slot] = id;
     remove(id);
     G.audio.sfx('open');
     G.ui.toast(`${it.icon || ''}${it.name} を装備した`);
+    // STR不足でも装備は可能だが振り遅れる(仕様: STRは重量武器の扱いに関与)
+    if (G.Combat.tooHeavy(it)) G.ui.toast(`重すぎる…振りが遅くなる(推奨STR${it.reqSTR})`);
     G.quests.fire('equip', { id, slot });
     return true;
   };

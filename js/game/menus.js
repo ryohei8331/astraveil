@@ -203,7 +203,7 @@ G.menus = (() => {
       ctx.fillText(`ステータスポイント: ${p.statPoints}`, px + 200, cy);
       const rows = [
         ['STR', '筋力: 物理攻撃・重量武器の装備'], ['DEX', '器用: 急所率・クリ倍率'],
-        ['AGI', '敏捷: 移動速度・回避無敵時間'], ['TEC', '技量: 習熟速度・スキル上限・MP'],
+        ['AGI', '敏捷: 移動速度・回避無敵時間'], ['TEC', '技量: 武器習熟の速さ・MPと回復量'],
         ['VIT', '耐久: 防御・HP。低いと透過ダメージ'], ['LUC', '幸運: クリ率・ドロップ率'],
       ];
       rows.forEach(([k, desc], i) => {
@@ -252,7 +252,7 @@ G.menus = (() => {
         const x = px + 16 + i * 56;
         const id = p.hotbar[i];
         btn(ctx, x, cy + 10, 48, 44, id ? G.DATA.skills[id].icon : '—', () => {
-          if (S.assign) { p.hotbar[i] = S.assign; S.assign = null; G.audio.sfx('open'); }
+          if (S.assign) { p.hotbar = p.hotbar.map((s, j) => s === S.assign && j !== i ? null : s); p.hotbar[i] = S.assign; S.assign = null; G.audio.sfx('open'); }
           else if (id) { p.hotbar[i] = null; G.audio.sfx('ui'); }
         }, { active: !!S.assign, size: 20 });
         ctx.fillStyle = '#9aa3b2'; ctx.font = '9px sans-serif';

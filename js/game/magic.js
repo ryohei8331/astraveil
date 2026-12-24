@@ -13,7 +13,13 @@ G.Magic = (() => {
 
   const startCharge = p => {
     const el = ELEMENTS[p.element];
-    if (p.mp < 4) { G.fx.float(p.x, p.y - 34, 'MPが尽きている', { color: '#9aa3b2', size: 11 }); return; }
+    if (p.mp < 4) {
+      if (!(Math.abs(G.world.animT - p.noMpT) < 0.8)) { // 押している間、毎フレーム重ねて出さない
+        p.noMpT = G.world.animT;
+        G.fx.float(p.x, p.y - 34, 'MPが尽きている', { color: '#9aa3b2', size: 11 });
+      }
+      return;
+    }
     p.magicCharge = { t: 0, el: p.element };
     G.audio.sfx('charge');
   };
@@ -104,17 +110,22 @@ G.Magic = (() => {
           G.audio.sfx('thunder');
         } else {
           // 天空からの落雷: 最寄りの敵(いなければ照準先)にAoE
-          let tx = p.x + Math.cos(aim) * 130, ty = p.y + Math.sin(aim) * 130;
-          const cand = G.world.near(p.x, p.y, 260, x => x.kind === 'enemy' && !x.dead);
-          if (cand.length) {
-            cand.sort((a, b) => G.U.dist(p.x, p.y, a.x, a.y) - G.U.dist(p.x, p.y, b.x, b.y));
-            tx = cand[0].x; ty = cand[0].y;
-          }
-          skyStrike(tx, ty, 38 * power);
+          const t = nearestFoe(p) || { x: p.x + Math.cos(aim) * 130, y: p.y + Math.sin(aim) * 130 };
+          skyStrike(t.x, t.y, 38 * power);
         }
         break;
       }
     }
+  };
+
+  // 落雷の狙い先: 260px以内でいちばん近い、いま当たる敵
+  const nearestFoe = p => {
+    let best = null, bd = Infinity;
+    for (const e of G.world.near(p.x, p.y, 260, x => x.kind === 'enemy' && !x.dead && !x.untargetable)) {
+      const d = G.U.dist(p.x, p.y, e.x, e.y);
+      if (d < bd) { best = e; bd = d; }
+    }
+    return best;
   };
 
   const skyStrike = (tx, ty, dmg) => {
@@ -255,5 +266,5 @@ G.Magic = (() => {
     G.audio.sfx('ui');
   };
 
-  return { ELEMENTS, startCharge, tickCharge, release, drawCharge, cycleElement, spawnProj, skyStrike };
+  return { ELEMENTS, startCharge, tickCharge, release, drawCharge, cycleElement, spawnProj, skyStrike, nearestFoe };
 })();

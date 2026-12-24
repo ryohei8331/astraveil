@@ -262,7 +262,10 @@ G.world = (() => {
     // エンティティ更新
     for (const e of W.entities) if (!e.dead && e.update) e.update(dt);
     for (let i = W.entities.length - 1; i >= 0; i--) {
-      if (W.entities[i].dead) W.entities.splice(i, 1);
+      if (!W.entities[i].dead) continue;
+      // 倒す以外の退場(仲間になった・立ち去った)でも出現枠を空ける。空けないと二度と湧かない
+      for (const rec of W.spawnRecs) rec.alive.delete(W.entities[i]);
+      W.entities.splice(i, 1);
     }
     // 出口判定
     const p = G.player;

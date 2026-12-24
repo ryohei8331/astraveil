@@ -15,7 +15,7 @@ G.Growth = (() => {
     lucky_drops:    { stat: 'LUC', steps: [10, 40, 150, 400], label: '拾い運' },
     jumps:          { stat: 'AGI', steps: [50, 200, 700], label: '跳躍' },
     falls:          { stat: 'VIT', steps: [5, 20, 60], label: '受け身' },
-    digs:           { stat: 'LUC', steps: [5, 20], label: '発掘癖' },
+    digs:           { stat: 'LUC', steps: [2, 3], label: '発掘癖' },
   };
   const CAP_PER_STAT = 25; // 行動成長による上限(1ステータスあたり)
 
