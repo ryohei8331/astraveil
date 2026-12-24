@@ -121,6 +121,14 @@ section('1フレームの例外でゲーム全体が止まらない', () => {
   ok(logged.filter(s => s.includes('わざと: 更新')).length === 1, '同じ例外のログは1回だけ');
 });
 
+// 「食べ物をあげる?」に答える(選択肢が出る版では一番上を選ぶ)
+const feed = () => {
+  for (let i = 0; i < 60 && G.dialog.active; i++) {
+    const c = G.dialog.choosing && G.dialog.choiceRects[0];
+    if (c) tap(c.x + c.w / 2, c.y + c.h / 2); else { G.dialog.advance(); frames(1); }
+  }
+};
+
 section('食べ物をあげた魔物の枠が空き、また湧いてくる', () => {
   for (const [label, roll] of [['仲間になった', 0], ['立ち去った', 0.99]]) {
     seed(3); const p = fresh();
@@ -130,7 +138,7 @@ section('食べ物をあげた魔物の枠が空き、また湧いてくる', ()
     for (const e of all) {
       p.hp = p.hpMax; p.inventory.meat_skewer = 1; e.update = noop; e.hp = 1; p.x = e.x + 20; p.y = e.y;
       push('interact');
-      const r = Math.random; Math.random = () => roll; while (G.dialog.active) G.dialog.advance(); Math.random = r;
+      const r = Math.random; Math.random = () => roll; feed(); Math.random = r;
       frames(60);
     }
     ok(n0 >= 3 && all.every(e => e.dead) && G.Pet.list.length === (roll ? 0 : n0), `${label}: スライム${n0}体が退場`);
@@ -226,8 +234,14 @@ section('同じスキルを複数の枠に入れられない', () => {
   seed(9); const p = fresh(); arena(); p.skillsKnown = ['tengu']; p.hotbar = [null, null, null, null];
   G.menus.openTab('skills'); frames(2);
   for (let i = 0; i < 4; i++) {
-    const b = texts().find(t => t.s === 'セット'); tap(b.x, b.y - 3);
-    const slot = texts().find(t => t.s === String(i + 1) && t.y > 100 && t.y < 300); tap(slot.x + 18, slot.y + 12);
+    const b = texts().find(t => t.s === 'セット');
+    if (b) { // 「セット」→ スロット
+      tap(b.x, b.y - 3);
+      const slot = texts().find(t => t.s === String(i + 1) && t.y > 100 && t.y < 300); tap(slot.x + 18, slot.y + 12);
+    } else { // 技名 → 「1にセット」
+      const n = texts().filter(t => t.s.trim() === '天狗跳び').pop(); tap(n.x, n.y);
+      const s = texts().find(t => t.s.startsWith(`${i + 1}にセット`)); tap(s.x, s.y);
+    }
   }
   ok(p.hotbar.filter(id => id === 'tengu').length === 1 && p.hotbar[3] === 'tengu', `順に4枠へセットしても1つだけ [${p.hotbar.map(x => x || '-')}]`);
   clear();
@@ -291,7 +305,7 @@ section('固有スキルが別のキャラと混ざらない', () => {
   G.SkillForge.forge('counter'); const mine = G.player.customSkills[0];
   ok(G.DATA.skills.gen_counter.name === mine.name && G.DATA.skills.gen_counter.params.m1 === mine.params.m1, `ボブの固有スキルは自分のもの(${mine.name} +${mine.params.m1}%)`);
   G.save.save('auto'); G.save.load(keyA); clear();
-  G.menus.openTab('skills'); const t = texts().map(x => x.s).filter(x => x.includes('【パッシブ】')).join(' '); clear();
+  G.menus.openTab('skills'); const t = texts().map(x => x.s).filter(x => !x.includes('固有スキル生成')).join(' '); clear();
   ok(t.includes('アリスの技') && !t.includes(mine.name), 'キャラを切り替えると、そのキャラの技名が出る');
 });
 
