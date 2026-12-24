@@ -342,6 +342,7 @@ const findEnt = pred => G.world.entities.find(pred);
     ok(!drg.hostile, '調停者は非敵対');
     G.Combat.playerHit(drg, { mult: 1 });
     ok(drg.hostile && drg.aggro, '刃を向ければ全力で応える');
+    G.player.hp = G.player.hpMax; // ここまでの乱数次第で瀕死のことがある。倒れると以降が全滅するので満タンで始める
     frames(200); // 飛翔・急降下フェーズを回す
     let guard = 0;
     while (!drg.dead && guard++ < 500) { drg.untargetable = false; G.Combat.playerHit(drg, { mult: 60 }); }

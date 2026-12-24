@@ -61,6 +61,7 @@ G.quests = (() => {
     if (r.flag) setWorldFlag(r.flag);
     if (G.Social) G.Social.addFame(q.ex ? 30 : 4, 'quest');
     fire('quest_complete', { id });
+    G.game.autosave();
   };
 
   // ---- 世界フラグ: 全プレイヤー(=この世界)に不可逆の変化を同期する(仕様7章) ----

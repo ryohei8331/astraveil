@@ -4,13 +4,13 @@ G.VERSION = '3.0.0';
 
 // 恒久設定(セーブとは別枠)
 G.settings = (() => {
-  let s = { render3d: true, showGuide: true, bloom: true, shadows: true, quality: 'auto', maxDpr: 1.25 };
+  let s = { render3d: true, showGuide: true, bloom: true, shadows: true, quality: 'auto', maxDpr: 1.25, sound: true };
   try { Object.assign(s, JSON.parse(localStorage.getItem('astraveil_settings') || '{}')); } catch (e) { }
   s.save = () => {
     try {
       localStorage.setItem('astraveil_settings', JSON.stringify({
         render3d: s.render3d, showGuide: s.showGuide, bloom: s.bloom, shadows: s.shadows,
-        quality: s.quality, maxDpr: s.maxDpr,
+        quality: s.quality, maxDpr: s.maxDpr, sound: s.sound,
       }));
     } catch (e) { }
   };
@@ -22,6 +22,7 @@ G.settings = (() => {
     s.quality = q; s.save();
     if (G.R3D) G.R3D.invalidate();
   };
+  G.audio.setEnabled(s.sound !== false); // 前回の消音を引き継ぐ
   return s;
 })();
 
@@ -55,6 +56,30 @@ G.game = {
       const i = this.modeStack.lastIndexOf(m);
       if (i > 0) this.modeStack.splice(i, 1);
     } else this.modeStack.pop();
+  },
+
+  // ---- 自動保存 ----
+  playing() { return !!G.player && !G.player.dead && this.modeStack[0] === 'play' && !!G.world.zoneId; },
+  autosave() { this.autosaveT = 0; return this.playing() && G.save.save('auto'); },
+  // 地面に残った戦利品を手元へ(地面の物は保存されないので、保存の前に拾い切る)
+  collectDrops() {
+    const got = {};
+    if (!this.playing()) return got;
+    for (const e of G.world.entities) {
+      if (e.kind !== 'pickup' || e.dead) continue;
+      e.dead = true; got[e.item] = (got[e.item] || 0) + e.qty;
+    }
+    for (const id in got) {
+      if (id === 'stella') G.player.stella += got[id];
+      else G.Items.give(id, got[id]);
+    }
+    return got;
+  },
+  // 強敵の報酬: その場で受け取る。何を得たかは演出が閉じてから知らせる(deferはプレイ中だけ進む)
+  claimLoot() {
+    const list = Object.entries(this.collectDrops()).map(([id, n]) => id === 'stella' ? `${G.U.fmt(n)}ステラ`
+      : `${G.DATA.items[id].icon || ''}${G.DATA.items[id].name}${n > 1 ? ` ×${n}` : ''}`);
+    if (list.length) this.defer(0.3, () => { G.ui.toast(`戦利品: ${list.join('、')}`); G.ui.chat(`[SYSTEM] 戦利品: ${list.join('、')}`); });
   },
 
   newGame(name) {
@@ -168,7 +193,7 @@ G.game = {
 (() => {
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
-  let dpr = 1;
+  let dpr = 1, sizeKey = '';
 
   const resize = () => {
     const cap = (G.settings && G.settings.maxDpr) || 1.25;
@@ -177,9 +202,12 @@ G.game = {
     const vv = window.visualViewport;
     G.game.vw = Math.floor(vv ? vv.width : window.innerWidth);
     G.game.vh = Math.floor(vv ? vv.height : window.innerHeight);
+    G.input.layout(G.game.vw, G.game.vh); // セーフエリアだけ変わることもあるので毎回
+    const key = `${G.game.vw}x${G.game.vh}@${dpr}`;
+    if (key === sizeKey) return; // 大きさが同じならキャンバスを作り直さない(代入だけで画面が消える)
+    sizeKey = key;
     canvas.width = G.game.vw * dpr; canvas.height = G.game.vh * dpr;
     canvas.style.width = G.game.vw + 'px'; canvas.style.height = G.game.vh + 'px';
-    G.input.layout(G.game.vw, G.game.vh);
   };
   G.game.reresize = resize;
   window.addEventListener('resize', resize);
@@ -193,9 +221,15 @@ G.game = {
   resize();
   G.input.init(canvas);
   if (G.R3D) G.R3D.init(); // WebGL不可なら自動で2D続行
+  G.save.rescue();
+
+  // iOSは裏に回ったページを予告なく捨てる。画面が隠れる瞬間に必ず保存する
+  const onHide = () => { G.input.releaseAll(); G.game.collectDrops(); G.game.autosave(); };
+  if (document.addEventListener) document.addEventListener('visibilitychange', () => { if (document.hidden) onHide(); else G.audio.resume(); });
+  window.addEventListener('pagehide', onHide);
 
   const STEP = 1 / 60;
-  let last = performance.now(), acc = 0;
+  let last = performance.now(), acc = 0, prevMode = '';
 
   const update = dt => {
     const g = G.game;
@@ -218,9 +252,17 @@ G.game = {
       if (g.fade <= 0) g.fadeDir = 0;
     }
 
+    // 自動保存: メニューや演出を開いたままでも進める。店とメニューは閉じた直後にも保存
+    if (g.playing()) {
+      g.autosaveT += dt;
+      if (g.autosaveT > 25 || (g.mode === 'play' && ['menu', 'shop'].includes(prevMode))) g.autosave();
+    }
+    prevMode = g.mode;
+
     // メニュー系はEsc/Mでも閉じる・死亡画面はキーで復帰(操作感)
     if (['menu', 'shop', 'board'].includes(g.mode) && G.input.pressed('menu')) { G.menus.close(); return; }
     if (g.mode === 'dead' && (G.input.pressed('interact') || G.input.pressed('attack'))) { g.respawn(); return; }
+    if (g.mode === 'worldchange' && ['interact', 'attack', 'menu'].some(a => G.input.pressed(a))) { G.ui.handleTap(0, 0); return; }
     if (g.mode === 'dialog') { G.dialog.update(dt); return; }
     if (g.mode !== 'play' || G.fx.freeze) return;
 
@@ -248,10 +290,6 @@ G.game = {
       G.cam.x = maxX < 0 ? maxX / 2 : G.U.clamp(G.cam.x, 0, maxX);
       G.cam.y = maxY < 0 ? maxY / 2 : G.U.clamp(G.cam.y, 0, maxY);
     }
-
-    // 自動保存
-    g.autosaveT += dt;
-    if (g.autosaveT > 25) { g.autosaveT = 0; G.save.save('auto'); }
   };
 
   const render = () => {

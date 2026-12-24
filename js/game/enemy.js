@@ -573,8 +573,12 @@ G.Enemy = (() => {
         G.fx.burst(this.x, this.y - 6, this.def.color || '#ff6b6b', 16, 150);
         G.fx.ring(this.x, this.y, '#fff', 30, 0.3);
         G.player.kills++;
-        if (this.def.deathFlag) G.quests.setWorldFlag(this.def.deathFlag);
+        // 報酬を渡し終えてから世界フラグを立てて保存する(逆だと、直後に閉じた人は一点物を二度と取れない)
+        const big = this.def.boss || this.def.unique || this.def.deathFlag;
         G.world.onEnemyDeath(this);
+        if (big) G.game.claimLoot();
+        if (this.def.deathFlag) G.quests.setWorldFlag(this.def.deathFlag);
+        if (big) G.game.autosave();
       },
       update(dt) {
         this.spawnT += dt;
