@@ -691,11 +691,12 @@ G.Enemy = (() => {
         return;
       }
       const boss = !!e.def.boss;
-      if (!boss && !e.trail) e.trail = Array.from({ length: 18 }, (_, i) => ({ x: e.x - fx * i * 2.4 + Math.sin(i * 0.5) * fy * 5, y: e.y - fy * i * 2.4 + Math.sin(i * 0.5) * 5 }));
-      const tr = e.trail || [], n = tr.length;
-      if (!boss && n) { // 這った跡を体がたどる
+      const N = boss ? 26 : 18, gap = S * (boss ? 0.15 : 0.17), cut = boss && e.kind !== 'enemy'; // 登場演出は決めたとぐろの形で描く
+      if (!cut && !e.body) { const sd = fx < 0 ? 1 : -1; e.body = Array.from({ length: N }, (_, i) => ({ x: e.x + sd * i * gap * 0.92, y: e.y + (1 - Math.cos(i * 0.42)) * S * 0.34 })); }
+      const tr = cut ? e.trail || [] : e.body, n = tr.length;
+      if (!cut) { // 這った跡を体がたどる(止まっていても胴体は残る)
         const d = Math.hypot(e.x - tr[0].x, e.y - tr[0].y);
-        if (d > 2.4) { tr.unshift({ x: e.x, y: e.y }); if (tr.length > 18) tr.pop(); }
+        if (d > gap) { tr.unshift({ x: e.x, y: e.y }); if (tr.length > N) tr.pop(); }
       }
       for (let i = n - 1; i >= 0; i -= 2) { // 尾から頭へ
         const sg = tr[i], x = sg.x - e.x, y = sg.y - e.y - S * 0.3, q = 1 - i / Math.max(1, n), r = S * (0.30 + 0.62 * Math.sqrt(q));

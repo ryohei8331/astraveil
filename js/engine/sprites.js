@@ -458,6 +458,7 @@ G.Labels = (() => {
     on = false;
     placed.length = 0;
     ctx.save(); ctx.textAlign = 'center';
+    let hero = null; // 主人公の姿(吹き出しで隠さない)
     if (!bare) { // HUDと、次の目的・操作ボタンの場所は空けておく
       placed.push([0, 0, Math.min(w * 0.56, 230), 74], [w - 112, 0, 112, 60], [w - 62, 0, 62, 112]);
       if (G.settings.showGuide !== false && !G.world.bossActive) placed.push([10, h > 500 ? 106 : 80, Math.min(w * 0.62, 300), 28]);
@@ -465,8 +466,10 @@ G.Labels = (() => {
       const p = G.player;
       if (p && G.game.mode === 'play') { // 「調べる」の案内が出る相手の頭上
         let near = null, nd = 1e9;
-        for (const e of G.world.interactables(p.x, p.y, 66)) { const d = G.U.dist(p.x, p.y, e.x, e.y); if (d < nd) { nd = d; near = e; } }
-        if (near) { const m = headOf(near); if (m) placed.push([m.x - 58, m.y - 36, 116, 36]); }
+        for (const e of G.world.interactables(p.x, p.y, 150)) { const d = G.U.dist(p.x, p.y, e.x, e.y); if (d < nd) { nd = d; near = e; } }
+        if (near) { const m = headOf(near); if (m) placed.push(nd <= 66 ? [m.x - 58, m.y - 36, 116, 36] : [m.x - 10, m.y - 16, 20, 21]); }
+        const m = headOf(p), s = G.R3D && G.R3D.active() ? G.R3D.spriteScale(p.x, p.y, p) : 1;
+        if (m) hero = [m.x - 12 * s, m.y + 15 - 4 * s, m.x + 12 * s, m.y + 15 + 40 * s];
       }
     }
     queue.sort((a, b) => (b.pri || 0) - (a.pri || 0) || b.y - a.y);
@@ -488,9 +491,13 @@ G.Labels = (() => {
         continue;
       }
       if (o.bubble) { // 吹き出し: 長い台詞は折り返し、画面の外へはみ出さない
-        const font = `11px ${FONT}`, ls = wrap(ctx, font, o.bubble, Math.min(168, vw - 40)), bw = Math.max(...ls.map(l => measure(ctx, font, l))) + 16, bh = ls.length * 15 + 8;
-        const x = G.U.clamp(o.x, bw / 2 + 6, Math.max(bw / 2 + 6, vw - bw / 2 - 6)), y = o.y - bh - 6;
-        if (o.x < -20 || o.x > vw + 20 || (!bare && hit(x - bw / 2, y, bw, bh))) continue;
+        const font = `11px ${FONT}`, full = measure(ctx, font, o.bubble), lim = Math.min(168, vw - 40); // 2行目が1文字だけ、にならない幅で折る
+        const ls = wrap(ctx, font, o.bubble, full <= lim ? lim : Math.min(lim, full / Math.ceil(full / lim) + 14)), bw = Math.max(...ls.map(l => measure(ctx, font, l))) + 16, bh = ls.length * 15 + 8;
+        const x = G.U.clamp(o.x, bw / 2 + 6, Math.max(bw / 2 + 6, vw - bw / 2 - 6));
+        if (o.x < -20 || o.x > vw + 20) continue;
+        const hits = y2 => hit(x - bw / 2, y2, bw, bh + 6) || (hero && x - bw / 2 < hero[2] && x + bw / 2 > hero[0] && y2 < hero[3] && y2 + bh > hero[1]);
+        let y = o.y - bh - 6;
+        if (!bare && hits(y)) { y -= 34; if (hits(y)) continue; } // 主人公や目印にかかる時は少し上へ。それでも空かなければ出さない
         ctx.fillStyle = 'rgba(250,248,240,.95)'; ctx.strokeStyle = 'rgba(40,34,50,.55)'; ctx.lineWidth = 1.2;
         const tx = G.U.clamp(o.x, x - bw / 2 + 10, x + bw / 2 - 10);
         ctx.beginPath(); ctx.roundRect(x - bw / 2, y, bw, bh, 7); ctx.stroke(); ctx.fill();

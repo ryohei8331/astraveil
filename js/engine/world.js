@@ -362,11 +362,20 @@ G.world = (() => {
         ctx.closePath(); ctx.fill();
         ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.fillRect(px + T / 2 - 1, py + 6, 2, 8);
         break;
-      case 'w': ctx.fillStyle = '#6d5844'; ctx.fillRect(px, py, T, T);
-        ctx.fillStyle = 'rgba(0,0,0,.18)';
-        ctx.fillRect(px, py + 10, T, 2); ctx.fillRect(px, py + 22, T, 2);
-        ctx.fillRect(px + (h > .5 ? 8 : 18), py, 2, 10);
+      case 'w': {
+        const wallAt = (i, j) => W.grid[j] && W.grid[j][i] === 'w', front = !wallAt(tx, ty + 1);
+        if (front) { // 家の正面: 漆喰の壁と窓
+          ctx.fillStyle = '#e2d5bb'; ctx.fillRect(px, py, T, T);
+          ctx.fillStyle = '#6b4a30'; ctx.fillRect(px, py, T, 3); ctx.fillRect(px + 9, py + 9, 14, 13);
+          ctx.fillStyle = G.time.isNight() ? '#ffd98a' : '#7fa6c0'; ctx.fillRect(px + 11, py + 11, 4.5, 9); ctx.fillRect(px + 16.5, py + 11, 4.5, 9);
+          ctx.fillStyle = '#8f8a82'; ctx.fillRect(px, py + T - 5, T, 5);
+        } else { // 屋根
+          ctx.fillStyle = wallAt(tx, ty - 1) ? '#c0623c' : '#cf7046'; ctx.fillRect(px, py, T, T);
+          ctx.fillStyle = 'rgba(70,20,10,.22)';
+          for (let i = 0; i < 4; i++) { ctx.fillRect(px, py + i * 8 + 7, T, 1.5); for (let q = 0; q < 2; q++) ctx.fillRect(px + q * 16 + (i % 2 ? 4 : 12), py + i * 8, 1.5, 7); }
+        }
         break;
+      }
       case 'b': ctx.fillStyle = '#8a6a45'; ctx.fillRect(px, py, T, T);
         ctx.fillStyle = 'rgba(0,0,0,.2)';
         for (let i = 1; i < 4; i++) ctx.fillRect(px, py + i * 8, T, 1.5);
@@ -411,11 +420,12 @@ G.world = (() => {
 
   const draw = (ctx, cam, vw, vh) => {
     const pal = PAL[W.zone.biome] || PAL.grass;
-    const x0 = Math.max(0, Math.floor(cam.x / T)), y0 = Math.max(0, Math.floor(cam.y / T));
-    const x1 = Math.min(W.tw - 1, Math.ceil((cam.x + vw) / T)), y1 = Math.min(W.th - 1, Math.ceil((cam.y + vh) / T));
+    // 画素の境目にそろえて(継ぎ目の線を出さない)、地図の外は端の地形を続けて描く
+    const k = (ctx.canvas && ctx.canvas.width / vw) || 1, sx = Math.round(cam.x * k) / k, sy = Math.round(cam.y * k) / k;
+    const x0 = Math.floor(cam.x / T), y0 = Math.floor(cam.y / T), x1 = Math.ceil((cam.x + vw) / T), y1 = Math.ceil((cam.y + vh) / T);
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
-        drawTile(ctx, W.grid[ty][tx], tx * T - cam.x, ty * T - cam.y, tx, ty, pal);
+        drawTile(ctx, W.grid[G.U.clamp(ty, 0, W.th - 1)][G.U.clamp(tx, 0, W.tw - 1)], tx * T - sx, ty * T - sy, tx, ty, pal);
       }
     }
     // y座標ソートで前後関係
