@@ -182,7 +182,7 @@ G.title = (() => {
       btn(ctx, cx, footY, fw, 44, '戻る', () => { S.step = 'main'; G.audio.sfx('ui'); }, { size: 14 });
       btn(ctx, cx + fw + 8, footY, fw, 44, '＋ 新しいキャラ', () => { S.step = 'server'; G.audio.sfx('ui'); }, { rec: true, size: 14 });
       if (wide) btn(ctx, cx + (fw + 8) * 2, footY, fw, 44, 'ファイルから追加', () => G.save.importJson(), { size: 13 });
-      else btn(ctx, cx, footY - 44, cardW, 38, 'ファイルから追加(書き出したデータ)', () => G.save.importJson(), { size: 12 });
+      else btn(ctx, cx, footY - 46, cardW, 40, 'ファイルから追加(書き出したデータ)', () => G.save.importJson(), { size: 12 });
     }
     if (S.step === 'credits') {
       const credits = [

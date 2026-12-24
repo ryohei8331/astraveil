@@ -32,10 +32,15 @@ G.Items = (() => {
       return true;
     }
     if (it.type === 'potion') {
+      // 何も変わらないときは使わない(飲んで消えるだけ、を防ぐ)
+      if (!(it.hp && p.hp < p.hpMax) && !(it.mp && p.mp < p.mpMax) && !(it.cure && p.statusEf[it.cure])) {
+        G.ui.toast(`いまは${it.name}を使う必要がない`); return false;
+      }
+      const cured = it.cure && p.statusEf[it.cure];
       remove(id);
       if (it.hp) { p.hp = Math.min(p.hpMax, p.hp + it.hp); G.fx.float(p.x, p.y - 30, `+${it.hp}`, { color: '#7ee0a3', size: 15 }); }
       if (it.mp) { p.mp = Math.min(p.mpMax, p.mp + it.mp); G.fx.float(p.x, p.y - 44, `+${it.mp}MP`, { color: '#8fd0ff', size: 13 }); }
-      if (it.cure) { delete p.statusEf[it.cure]; G.ui.toast('状態異常が治った'); }
+      if (cured) { delete p.statusEf[it.cure]; G.ui.toast('状態異常が治った'); }
       G.audio.sfx('heal');
       return true;
     }

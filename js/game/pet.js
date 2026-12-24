@@ -77,6 +77,12 @@ G.Pet = (() => {
       G.world.add(makePetEntity(spec, p.x + G.U.rnd(-30, 30), p.y + G.U.rnd(-30, 30)));
     }
   };
+  // 連れている顔ぶれ(active)に場の仲間を合わせる。メニューの「仲間」で入れ替えた・別れた直後に呼ぶ
+  const sync = () => {
+    const on = S.active.map(i => S.list[i]).filter(Boolean);
+    for (const e of G.world.entities) if (e.kind === 'pet' && !on.includes(e.spec)) e.dead = true;
+    for (const spec of on) if (!G.world.entities.some(e => e.kind === 'pet' && !e.dead && e.spec === spec)) spawnActivePet(spec);
+  };
   const dismissAll = () => {
     for (const e of G.world.entities) if (e.kind === 'pet') e.dead = true;
   };
@@ -177,7 +183,7 @@ G.Pet = (() => {
   const reset = () => { S.list = []; S.active = []; };
 
   return {
-    tryTame, canTame, summonAll, dismissAll, foodIds, MAX,
+    tryTame, canTame, summonAll, dismissAll, sync, foodIds, MAX,
     get list() { return S.list; }, get active() { return S.active; },
     save, load, reset,
     setActive(indices) { S.active = indices.slice(0, MAX); },

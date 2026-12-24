@@ -43,28 +43,34 @@ G.input = (() => {
     } catch (e) { return { top: 0, bottom: 0, left: 0, right: 0 }; }
   };
 
+  let insets = { top: 0, bottom: 0, left: 0, right: 0 }; // 直近の配置で測った安全域(HUDやメニューが毎フレーム読む)
   const layout = (w, h) => {
     W = w; H = h;
     const s = Math.min(w, h) / 420;
-    const si = safeInsets();
+    const si = insets = safeInsets();
     // safe-area分だけ内側にオフセットして、ホームバーやノッチに絶対にかからないようにする
     const R = w - si.right, L = si.left, B = h - si.bottom, T = si.top;
     // 右下に大きな攻撃ボタン、その周りにサブボタン(半径どうしが決して重ならない距離を確保)
     const bx = R - 66 * s, by = B - 78 * s;
     const holding = {}; // 押している最中に画面の大きさが変わっても、指とボタンの対応を失わない
     for (const b of touchButtons) holding[b.action] = b.heldId;
-    // 十分な離間: 各ボタンの中心距離が両者の半径の和より大きいこと
+    // 十分な離間: 各ボタンの中心距離が両者の半径の和より大きいこと。小さいボタンも直径40px以上
+    const small = Math.max(20, 22 * s), gap = Math.max(52 * s, small * 2 + 6), sy = B - Math.max(30 * s, small + 2);
+    // スキル4が攻撃ボタンに触れない位置から左へ並べる
+    const sx = Math.min(w * 0.36, bx - Math.sqrt(Math.max(0, (44 * s + small + 3) ** 2 - (by - sy) ** 2)) - gap * 3);
     touchButtons = [
       { action: 'attack', x: bx, y: by, r: 44 * s, label: '⚔' },
-      { action: 'dodge', x: bx - 96 * s, y: by + 8 * s, r: 30 * s, label: '💨' }, // attack左
+      { action: 'dodge', x: bx - 96 * s, y: by - 32 * s, r: 30 * s, label: '💨' }, // attack左(スキル列の上)
       { action: 'magic', x: bx - 20 * s, y: by - 92 * s, r: 30 * s, label: '✨' }, // attack上
-      { action: 'interact', x: bx - 108 * s, y: by - 74 * s, r: 28 * s, label: '🔍' }, // magic左下
+      { action: 'interact', x: bx - 108 * s, y: by - 114 * s, r: 28 * s, label: '🔍' }, // magic左
+      // 属性切替(魔法の上)。属性を2つ以上覚えるまでは見せず、反応もしない
+      { action: 'element', x: bx - 20 * s, y: by - 134 * s - small - 14, r: small, label: '属性', get off() { return !(G.player && G.player.elements.length > 1); } },
       // スキル1-4: 画面下中央に並べる(safe-area 上)
-      { action: 'skill1', x: w * 0.36, y: B - 30 * s, r: 22 * s, label: '1' },
-      { action: 'skill2', x: w * 0.36 + 52 * s, y: B - 30 * s, r: 22 * s, label: '2' },
-      { action: 'skill3', x: w * 0.36 + 104 * s, y: B - 30 * s, r: 22 * s, label: '3' },
-      { action: 'skill4', x: w * 0.36 + 156 * s, y: B - 30 * s, r: 22 * s, label: '4' },
-      { action: 'menu', x: R - 30 * s, y: T + 82 * s, r: 22 * s, label: '☰' },
+      { action: 'skill1', x: sx, y: sy, r: small, label: '1' },
+      { action: 'skill2', x: sx + gap, y: sy, r: small, label: '2' },
+      { action: 'skill3', x: sx + gap * 2, y: sy, r: small, label: '3' },
+      { action: 'skill4', x: sx + gap * 3, y: sy, r: small, label: '4' },
+      { action: 'menu', x: R - Math.max(30 * s, small + 6), y: T + 82 * s, r: small, label: '☰' },
     ];
     for (const b of touchButtons) b.heldId = holding[b.action];
   };
@@ -73,6 +79,7 @@ G.input = (() => {
   const findBtn = (x, y) => {
     let best = null, bestD = Infinity;
     for (const b of touchButtons) {
+      if (b.off) continue; // いまは出していないボタン
       const d = G.U.dist(x, y, b.x, b.y);
       if (d <= b.r && d < bestD) { bestD = d; best = b; }
     }
@@ -204,6 +211,6 @@ G.input = (() => {
   return {
     init, layout, releaseAll, safe: safeInsets, axis, pressed, held: heldQ, endFrame, mouse,
     get touchMode() { return touchMode; }, get stick() { return stick; },
-    get touchButtons() { return touchButtons; },
+    get touchButtons() { return touchButtons; }, get insets() { return insets; },
   };
 })();
