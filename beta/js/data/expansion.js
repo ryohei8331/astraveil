@@ -311,7 +311,7 @@
   });
   edef('yoglim_tentacle', {
     name: '深潭の触手', ai: 'tentacle', shape: 'snake', color: '#37507a', eyeColor: '#5eb9ff',
-    hp: 220, atk: 24, def: 10, speed: 0, r: 12, exp: 150, stella: 500, sight: 400, noKnockback: true,
+    hp: 220, atk: 24, def: 10, speed: 0, r: 12, exp: 150, stella: 500, sight: 400, noKnockback: true, part: true,
     drops: [{ item: 'abyss_pearl', p: 0.3 }],
   });
   edef('cantabile', {

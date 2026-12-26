@@ -9,10 +9,9 @@ G.title = (() => {
 
   const btn = (ctx, x, y, w, h, label, fn, o = {}) => T.button(ctx, x, y, w, h, { label, fn, kind: 'ghost', size: 14, r: Math.min(12, h / 2), ...o });
 
-  const NAMELESS = 'ナナシの開拓者'; // 名前を決めずに始めた人。あとからメニューの「設定」で変えられる
   const startNewGame = name => {
     S.step = 'connecting'; S.connecting = 0;
-    S.pendingName = name || NAMELESS;
+    S.pendingName = name || G.save.NAMELESS; // 名前は、あとからメニューの「設定」で変えられる
     S.tip = G.Loading.tip(1);
     G.audio.sfx('warp');
   };

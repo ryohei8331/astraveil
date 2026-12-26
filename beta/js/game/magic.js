@@ -195,7 +195,9 @@ G.Magic = (() => {
   };
   // 放つ向きを決めて、体もそちらへ向ける
   const face = p => {
-    p.facing = aimAngle(p); p.castT = 0.28;
+    const f = aimFoe(p);
+    if (f) { p.aim = f; p.aimAt = p.playT; } // カメラは、いまねらった相手を映す
+    p.facing = f ? G.U.angTo(p.x, p.y, f.x, f.y) : aimAngle(p); p.castT = 0.28;
     return p.facing;
   };
 

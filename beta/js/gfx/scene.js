@@ -143,7 +143,7 @@
     Q.scale = Math.min(window.devicePixelRatio || 1, r[1]);
     // 重ね描きの数(MSAA)が変わると、GPU は全部のシェーダを仕上げ直して数秒止まる。電話ではどの段でも2のまま動かさない
     Q.msaa = X.phone ? 2 : r[2];
-    Q.shadow = s.shadows === false ? 0 : r[3];
+    Q.shadow = s.shadows === false ? 0 : X.phone ? Math.min(r[3], 1792) : r[3];
     Q.shadowR = r[4];
     // 横長では葉が画面上で小さいので、本数を減らして幅で補う
     Q.grass = ease(Q.grass, r[5] * (wide ? 0.62 : 1), k);
@@ -159,10 +159,13 @@
   };
   // 1コマの三角形と命令の数を、電話の持ち分に収める。人の多い街を見渡した時などに超えたら、細かい形を使う距離を少しずつ縮め、
   // 余裕ができたらゆっくり戻す
-  const PART = [222000, 128];
-  const govern = () => {
+  const PART = [222000, 122];
+  const govern = hid => {
     const over = Math.max(X.stats.tris / PART[0], X.stats.calls / PART[1]);
-    if (over > 1) Q.trim = Math.max(0.5, Q.trim * (1 - Math.min(0.05, 0.01 + (over - 1) * 0.25)));
+    if (over > 1 && hid) { // 幕の裏では一息に合わせる
+      Q.trim = Math.max(0.5, Q.trim / Math.min(1.25, over + 0.03));
+      Q.reach = Q.tree * Q.trim;
+    } else if (over > 1) Q.trim = Math.max(0.5, Q.trim * (1 - Math.min(0.1, 0.01 + (over - 1) * 0.5)));
     else if (over < 0.88) Q.trim = Math.min(1, Q.trim + 0.003);
   };
 
@@ -310,17 +313,20 @@
     // 焼き物のシェーダを先に渡しておき、訳してもらっている間に各レイヤーの支度を進める
     const bake = X.bakeSteps();
     const first = bake.next().value;
+    X.hold = true;
     for (const p of X.programs) X.ask(p);
-    X.pump(3);
-    X.post.init();
+    X.pump(X.WIDE);
+    applyQuality();
+    X.post.init(Math.min(Q.msaa, X.caps.samples) > 1);
     yield null;
     for (const L of X.layers.slice()) {
       initLayer(L);
-      X.pump(3);
+      X.pump(X.WIDE);
       yield null;
     }
     if (X.stage && X.stage.programs) X.stage.programs();
-    for (const n of FIRST) for (const p of X.programs) if (p.name === n) X.ask(p);
+    for (const n of FIRST) for (const p of X.programs) if (p.name === n && !p.idle) X.ask(p);
+    X.hold = false;
     yield first;
     yield* bake;
     for (const L of X.layers.slice()) yield* layerSteps(L, 'prime');
@@ -422,9 +428,13 @@
     gateF = X.stats.frames;
     return true;
   };
+  const NEAR = /^(plant-leaf|grass)$/; // 足もとの草木。訳し終わっていれば、待つ時間を使い切っていても幕の裏で仕上げる
+  let near = 0; // 仕上げを後回しにした草木の数
   const gate = p => {
-    if (mustWas && !X.CORE.test(p.name)) {
-      back++; // 世界に見える物から仕上げる
+    const veg = NEAR.test(p.name);
+    if ((mustWas || (!X.soft && !veg && overdue())) && !X.CORE.test(p.name)) {
+      back++; // 世界に見える物から仕上げる。待つ時間を使い切ったら、ほかは幕が上がってから1つずつ
+      if (veg) near++;
       return false;
     }
     if (X.soft) return !gateN++; // 題字の間は1コマに1つだけ。次のコマまでの間は X.calm が空ける
@@ -433,20 +443,26 @@
       X.gl.getError(); // ここまでの描画が GPU に受け取られるのを待って、かかった時間を知る
       if (gateP) gateP.cost = Math.round(performance.now() - gateP.cost);
       gateP = null;
-      if (performance.now() - gateT > 25) return false;
+      if (performance.now() - gateT > 25) {
+        if (veg) near++;
+        return false;
+      }
     } else gateT = now;
     gateP = p;
     p.cost = performance.now();
     return true;
   };
   // 幕を下ろしてからこれだけ(ms)待っても全部はそろわない時、世界に見える物だけで始める
-  const PATIENCE = 5500,
-    PATIENCE_NEXT = 2600;
+  const PATIENCE = 4000,
+    PATIENCE_NEXT = 2000;
+  // 試し描きは隅の小さな所だけに描く。シェーダの仕上げは広さによらないので、塗る手間だけが減る
+  let tiny = false;
+  const area = n => (tiny ? Math.max(1, n >> 3) : n);
   let downT = 0, // 幕を下ろした時刻
     early = false; // そろう前に始めたか
+  const overdue = () => performance.now() - downT > (scene.met ? PATIENCE_NEXT : PATIENCE);
   function* firstLook(w, h) {
-    const t0 = performance.now(),
-      long = scene.met ? PATIENCE_NEXT : PATIENCE;
+    const t0 = performance.now();
     early = false;
     X.gate = gate;
     mustWas = 1;
@@ -457,21 +473,24 @@
         const go = n !== had || gateN > 1 || (back && !mustWas);
         if (go) {
           had = n;
-          gateN = back = 0;
+          gateN = back = near = 0;
+          tiny = true;
           render3D(w, h, 0.016);
+          tiny = false;
           mustWas = X.must;
         }
         if (!X.missing) {
           // あとからでもよい物も、すぐそろう分は待つ(2回目からの起動では、ここで全部そろう)
           if (!done) done = performance.now();
           if (!X.lack || performance.now() - done > 350) break;
-        } else if (!X.must && !X.soft && gateN <= 1 && performance.now() - downT > long) {
+        } else if (!X.must && !near && !X.soft && overdue()) {
           early = true;
           break;
         }
         yield 'wait';
       }
     } finally {
+      tiny = false;
       X.gate = slowGate;
       shK = shLack ? 0 : 1;
       X.stats.lookMs = Math.round(performance.now() - t0);
@@ -481,7 +500,7 @@
     tickAt = -1e9;
   function* tuneSteps(w, h) {
     let tick = 0;
-    if (performance.now() - tickAt > 60000) {
+    if (performance.now() - tickAt > 600000) { // 遊んでいる間の変化は pace.js が見ている
       // 何もしない時の呼び出し間隔(省電力モードでは 33ms)
       const a = [];
       let t = performance.now();
@@ -506,6 +525,7 @@
       const t = performance.now();
       for (let i = 0; i < n; i++) render3D(w, h, 0.016);
       js = (performance.now() - t) / n;
+      govern(true);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); // GPU が終えるまで待つ
       return (performance.now() - t) / n;
@@ -522,6 +542,7 @@
           own = js;
         }
         yield 'wait';
+        if (X.pace.fits(ms, tick, own)) break; // 今の段でよいと分かれば、もう一度は測らない
       }
       X.stats.tuneMs = Math.round(ms * 10) / 10;
       X.stats.tuneJs = Math.round(own * 10) / 10;
@@ -593,7 +614,7 @@
     F.set4('uCut', X.camera.override ? 0 : X.camera.cut || 0, star ? star.r + 1.6 : 1.3, Math.tan(X.camera.hfov / 2) * 1.05, star ? 1 : 0);
     // 戦っている主(登場・最期の場面ではその主役)との間の枝葉も退ける
     const sc = G.Boss && G.Boss.scene;
-    const boss = sc ? sc.e : G.world.bossActive;
+    const boss = sc ? sc.e : X.camera.onBoss ? G.world.bossActive : null;
     const br = boss && !X.camera.override ? X.actors.get(boss) || (sc ? X.actors.corpses.find(c => c.e === boss) : null) : null; // 倒れたあとの体も
     foeK += ((br && (sc || !boss.dead) && Math.hypot(br.x - hx, br.z - hz) < 24 ? 1 : 0) - foeK) * 0.08;
     if (br) {
@@ -746,7 +767,7 @@
     shLack = false;
   const render3D = (w, h, dt) => {
     X.passes = true;
-    X.missing = X.lack = X.must = 0;
+    X.missing = X.lack = X.must = X.dark = 0;
     X.stats.frames = (X.stats.frames || 0) + 1;
     try {
       renderPasses(w, h, dt);
@@ -802,13 +823,13 @@
     gl.disable(gl.BLEND);
     curTarget = shadow;
     shadow.bind();
+    if (tiny) gl.viewport(0, 0, area(shSize), area(shSize));
     gl.clear(gl.DEPTH_BUFFER_BIT);
     if (Q.shadow && X.env.keyCol[0] + X.env.keyCol[1] > 0.01) {
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1.6, 3);
-      const l0 = X.lack + X.missing;
       for (const L of X.layers) call(L, 'shadow', pShadow);
-      shLack = X.lack + X.missing > l0;
+      shLack = X.dark > 0;
       gl.disable(gl.POLYGON_OFFSET_FILL);
     }
     bindShadowTex(true);
@@ -817,6 +838,7 @@
       water = layerOf('water');
     curTarget = main;
     main.bind();
+    if (tiny) gl.viewport(0, 0, area(W), area(H));
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     for (const L of X.layers) call(L, 'draw', pOpaque);
@@ -841,6 +863,7 @@
     }
     curTarget = res;
     res.bind();
+    if (tiny) gl.viewport(0, 0, area(W), area(H));
     bindDepthTex(true);
     bindGlobals();
     for (const L of X.layers) call(L, 'transparent', pTrans);
@@ -848,7 +871,7 @@
     res.bind();
     gl.invalidateFramebuffer(gl.FRAMEBUFFER, DROP_D);
     curTarget = null;
-    X.post.run(res.tex, gw, gh, Q);
+    X.post.run(res.tex, area(gw), area(gh), Q);
     X.stats.ms = X.stats.ms * 0.9 + (performance.now() - now) * 0.1;
   };
   // needsColor は真偽でも、(pass) => 真偽 でもよい
@@ -1085,7 +1108,7 @@
       try {
         applyQuality(veil >= 1 ? undefined : dt);
         // 幕の裏では急いで、遊んでいる間は手すきに1本ずつ訳す
-        X.pump(veil >= 1 ? 2 : 1, veil <= 0);
+        X.pump(veil >= 1 || early ? X.WIDE : 1, veil <= 0);
         if (warm) {
           veil = 1;
           veilT += dt;
@@ -1175,7 +1198,7 @@
       X.soft = true;
       if (X.calm) return;
       try {
-        X.pump(2, !warm);
+        X.pump(warm ? X.WIDE : 2, !warm);
         if (warm) runWarm(9);
         else if (X.models) {
           for (const L of X.layers) call(L, 'idle');

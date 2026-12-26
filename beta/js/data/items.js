@@ -6,7 +6,7 @@
 
   // ---- 武器(wtype: sword/dual/fist/spear/bow) ----
   def('wooden_sword', { name: '木剣', icon: '🗡', type: 'weapon', wtype: 'sword', atk: 6, reach: 46, price: 120, desc: '開拓者に最初に支給される剣。振れば一応戦える' });
-  def('iron_sword', { name: '鉄の剣', icon: '⚔️', type: 'weapon', wtype: 'sword', atk: 13, reach: 48, reqSTR: 6, price: 900, desc: '定番の一振り。素直な性能' });
+  def('iron_sword', { name: '鉄の剣', icon: '⚔️', type: 'weapon', wtype: 'sword', atk: 13, reach: 48, reqSTR: 5, price: 900, desc: '定番の一振り。素直な性能' });
   def('steel_sword', { name: '鋼の大剣', icon: '⚔️', type: 'weapon', wtype: 'sword', big: true, atk: 22, reach: 60, reqSTR: 15, price: 3600, desc: '重いがよく斬れる。筋力が足りないと振り遅れる' });
   def('twin_fangs', { name: '双牙', icon: '🔪', type: 'weapon', wtype: 'dual', atk: 9, reach: 40, price: 1400, mods: { AGI: 3 }, desc: '二刀流の短剣。手数で押す軽業師の得物' });
   def('iron_spear', { name: '鉄槍', icon: '🔱', type: 'weapon', wtype: 'spear', atk: 15, reach: 64, reqSTR: 10, price: 1600, desc: '間合いの長さは正義' });

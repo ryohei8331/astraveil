@@ -20,6 +20,12 @@
     const m = Math.max(...[16, 8, 0].map(s => (h >> s) & 255));
     return m > 200 ? shade(h, 200 / m) : h;
   };
+  // 肌: 日なたで白く飛ばないよう少し抑え、黄みを引いて桃色へ寄せる(夕日や灯りの下で橙一色にならないように)。tan=日に焼けた人はほぼそのまま
+  const skin = (h, tan) => {
+    const c = [16, 8, 0].map(s => (h >> s) & 255), g = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11, k = tan ? 0.10 : 0.27;
+    return shade(c.reduce((o, v, i) => o | (Math.min(255, Math.round((v + (g - v) * k) * (tan ? 1 : [1.03, 0.985, 1.02][i]))) << (16 - i * 8)), 0), 0.90);
+  };
+  W.skin = skin;
   // 体つきの仕上げ。焼いてある体は肩が張り、頭が小さいので、全員をなで肩・細めの胸・少し大きめの頭へ寄せる(子どもは別の体格)
   const figure = b => {
     if (b.nl !== undefined) return b;
@@ -39,10 +45,10 @@
     r.body = figure(r.body || {});
     const B = r.body;
     r.style = { hw: 0.158 * ((B.wa || 1) * 0.55 + (B.hi || 1) * 0.45) + (B.be || 0) * 0.35, ...r.style }; // 腰の幅の半分(腰に手を当てる位置)
-    r.pal = { 15: shade(r.pal[2], 0.95), ...r.pal };
+    r.pal = { 15: W.brow(r.pal[2]), ...r.pal };
     for (const k of [3, 4, 7, 11]) if (r.pal[k] !== undefined) r.pal[k] = dull(r.pal[k], 0.24);
     if (r.pal[3] === undefined) r.pal[3] = r.pal[9] === undefined ? 0xe0d8c6 : r.pal[9];
-    r.pal[1] = shade(r.pal[1], 0.90); // 肌も、日なたで白く飛ばないように
+    if (r.pal[1] !== undefined) r.pal[1] = skin(r.pal[1], r.tan);
     for (const k of [2, 3, 4, 7, 9, 14, 15]) if (r.pal[k] !== undefined) r.pal[k] = calm(r.pal[k]);
     W.define(name, r);
   };
@@ -59,7 +65,7 @@
   add('mireille', {
     parts: ['faceF', 'h_tied', 'shirt', 'slvL', 'hands', 'vest', 'kerchief', 'badge', 'skirt', 'belt', 'shoes'],
     body: { ...WOMAN },
-    face: { eye: 1.04, brow: 1, smile: 1.2 },
+    face: { w: 1.0, l: 0.985, eye: 1.03, browA: 1, brow: 0.5, browT: 0.9, chinW: -0.05, smile: 1.5, mouth: 1.02 },
     pal: { 1: 0xf0c4a4, 2: 0xc8a060, 4: 0x8a4a5c, 7: 0x2f5a78, 8: 0x4f8a5a, 10: 0xc9a25c, 11: 0x3d3440, 9: 0xf0e8da },
     scale: 0.965,
   });
@@ -76,7 +82,7 @@
   add('alba_inn', {
     parts: ['faceG', 'h_bun', 'shirt', 'slvS', 'hands', 'bodice', 'skirt', 'apronW', 'necklace', 'shoes'],
     body: { ...WOMAN, sh: 0.94, ch: 1.02, wa: 1.04, hi: 1.14, bu: 0.036, be: 0.018, ar: 0.95, nk: 0.95 },
-    face: { w: 1.03, cheek: 4, smile: 1.6, browA: 2, eye: 1.0 },
+    face: { w: 1.05, l: 0.98, cheek: 5, eye: 1.0, smile: 1.9, browA: 2, noseW: 0.08, mouth: 1.06 },
     pal: { 1: 0xe9b795, 2: 0x6e5540, 4: 0x9a6238, 7: 0xc2563c, 8: 0x5c3f28, 11: 0x6b4034, 9: 0xf2e9d6, 10: 0xd0a868 },
     scale: 0.955,
   });
@@ -93,7 +99,7 @@
   add('recruit_arca', {
     parts: ['faceF', 'h_braids', 'flower', 'shirt', 'slvL', 'hands', 'tunic', 'belt', 'satchel', 'trousers', 'boots'],
     body: { ...WOMAN, bu: 0.018, le: 0.98 },
-    face: { w: 1.02, eye: 1.05, smile: 1.4, nose: -1.5, cheek: 2 },
+    face: { w: 1.045, l: 0.955, cheek: 3.5, eye: 1.07, nose: -2, noseW: 0.08, chin: -2, brow: 1, browT: 1.2, smile: 1.6 },
     pal: { 1: 0xe8b892, 2: 0x7c5a3e, 4: 0x5a8058, 7: 0xf0c24c, 8: 0x4c7f52, 10: 0xd8c690, 11: 0x6a5b45, 5: 0x7a5434 },
     scale: 0.945,
   });
@@ -113,12 +119,13 @@
     body: { ...BIG, sh: 1.2, ar: 1.34, ch: 1.18 },
     face: { w: 1.05, jaw: 0.12, browT: 1.4, browA: -2.5, brow: -1.5, nose: 3, noseW: 0.12, eye: 0.93 },
     slots: { shirt: { 3: 4 }, slvS: { 3: 4 }, headband: { 7: 9 } },
+    tan: 1,
     pal: { 1: 0xc98a64, 2: 0x2c2a2a, 4: 0x7d4434, 5: 0x4c3426, 8: 0x4a3524, 9: 0xd8c8ac, 11: 0x3a3630 },
     scale: 1.10,
   });
   // 宿屋の親父 ゴフ: 口ひげの、ぶっきらぼうだが情に厚い親父
   add('brenzal_inn', {
-    parts: ['faceB', 'h_elder', 'b_stache', 'shirt', 'slvS', 'hands', 'vest', 'apronW', 'trousers', 'shoes'],
+    parts: ['faceB', 'h_bald', 'b_stache', 'shirt', 'slvS', 'hands', 'vest', 'apronW', 'trousers', 'shoes'],
     body: { ...STOUT, be: 0.055, wa: 1.12, lg: 0.94 },
     face: { w: 1.04, cheek: 3, nose: 4, noseW: 0.15, noseL: 1, browT: 1.2, chin: -1 },
     fit: { apronW: 0.975 },
@@ -129,17 +136,18 @@
   add('brenzal_mage', {
     parts: ['faceF', 'h_bob', 'witchhat', 'robe', 'hands', 'mantle', 'sash', 'shoes'],
     body: { ...WOMAN, bu: 0.022 },
-    face: { eye: 1.09, w: 0.98, chin: -2, chinW: -0.08, nose: -2, smile: 1, browA: 0.5 },
+    face: { w: 0.955, l: 0.97, eye: 1.10, chin: -1, chinW: -0.12, nose: -2.5, mouth: 0.88, smile: 0.8, browA: -1.2, browT: 0.85 },
     tuck: 74,
     pal: { 1: 0xf8cba8, 2: 0xd6c4e4, 3: 0x6e5488, 4: 0x44325e, 7: 0xd0a450, 8: 0x8a5ac8, 10: 0xcfae68, 15: 0x9a86b0 },
     scale: 0.95,
   });
   // 黒鉄剣盟 勧誘担当: 黒鉄の胸当てと暗紅の外套
   add('recruit_kurogane', {
-    parts: ['faceB', 'h_crop', 'b_goatee', 'shirt', 'slvL', 'hands', 'plate', 'pauld', 'bracer', 'cape', 'belt', 'trousers', 'boots'],
+    parts: ['faceB', 'h_crop', 'b_short', 'shirt', 'slvL', 'hands', 'plate', 'pauld', 'bracer', 'cape', 'belt', 'trousers', 'boots'],
     body: { ...BIG, ar: 1.12 },
     face: { jaw: 0.1, browA: -3, brow: -1, browT: 1.2, eye: 0.95, chin: 2 },
     slots: { shirt: { 3: 11 }, slvL: { 3: 11, 9: 11 } },
+    tan: 1,
     pal: { 1: 0xd29c78, 2: 0x2e2c2e, 5: 0x3a2f2a, 6: 0xb9a06a, 7: 0x5a1f28, 8: 0x5a4632, 10: 0xa88c56, 11: 0x2f2e34, 13: 0x55524e },
     scale: 1.07,
   });
@@ -149,6 +157,7 @@
     body: { sh: 1.08, ch: 1.05, wa: 0.96, ar: 1.18, le: 1.05, nk: 1.08 },
     face: { browA: -4, brow: -1.5, browT: 1.3, eye: 0.95, jaw: 0.08, w: 1.0, mouth: 1.08 },
     slots: { shirt: { 3: 11 }, slvS: { 3: 11 }, headband: { 7: 9 } },
+    tan: 1,
     pal: { 1: 0xd39a72, 2: 0x211c1f, 4: 0x6e2834, 5: 0x3f2c24, 7: 0xc28a3a, 8: 0xb0522c, 9: 0xe4dccb, 10: 0xb98d4a, 11: 0x2a282e },
     scale: 1.02,
   });
@@ -158,9 +167,9 @@
   add('theo_scholar', {
     parts: ['faceA', 'h_curls', 'glasses', 'shirt', 'slvL', 'hands', 'coat', 'scarf', 'trousers', 'shoes'],
     body: { ...SLIM, sh: 0.9 },
-    face: { w: 0.96, l: 1.03, nose: 2.5, browA: 2, jaw: -0.06, eye: 1.0 },
+    face: { w: 0.95, l: 1.035, nose: 3, noseL: 1, browA: 2.4, browT: 0.85, jaw: -0.07, chinW: -0.08, eye: 1.0, mouth: 0.95 },
     slots: { scarf: { 7: 9 } },
-    pal: { 1: 0xecc0a0, 2: 0x9494a4, 4: 0x3d5078, 6: 0xc9b072, 8: 0x5a7fae, 9: 0xe3dccb, 10: 0xa8b4cc, 11: 0x3c3a42 },
+    pal: { 1: 0xecc0a0, 2: 0x7c7b83, 4: 0x3d5078, 6: 0xc9b072, 8: 0x5a7fae, 9: 0xe3dccb, 10: 0xa8b4cc, 11: 0x3c3a42 },
     scale: 1.02,
   });
   // 万屋 ガンテ: 何でも売る世慣れた大旦那。飾り帯と首飾り
@@ -168,6 +177,8 @@
     parts: ['faceB', 'h_tied', 'b_stache', 'shirt', 'slvL', 'hands', 'vest', 'sash', 'necklace', 'trousers', 'boots'],
     body: { ...BIG, be: 0.05, wa: 1.14, ar: 1.08 },
     face: { w: 1.03, smile: 2, mouth: 1.1, nose: 1, browA: 1, cheek: 3 },
+    grow: { h_tied: 0.005 },
+    tan: 1,
     pal: { 1: 0xd8a076, 2: 0x3f3026, 4: 0x8a7434, 7: 0x9c3f2c, 8: 0x6a4f2a, 6: 0xd2a546, 9: 0xe9dfc8, 10: 0xd9b25c, 11: 0x4c3c30 },
     scale: 1.03,
   });
@@ -175,7 +186,7 @@
   add('terce_inn', {
     parts: ['faceA', 'h_messy', 'shirt', 'slvS', 'hands', 'vest', 'apronW', 'trousers', 'shoes'],
     body: { ...SLIM, sh: 0.89, ar: 0.82, lg: 0.98, hd: 1.03 },
-    face: { eye: 1.08, w: 1.01, l: 0.97, nose: -2, chin: -2, smile: 1.5, cheek: 2, browA: 1.5 },
+    face: { w: 1.03, l: 0.95, eye: 1.08, nose: -2, noseW: 0.06, chin: -2.5, smile: 1.8, cheek: 3, browA: 1.8, brow: 0.8 },
     fit: { apronW: 0.975 },
     pal: { 1: 0xf0c09a, 2: 0x7a5636, 4: 0x54708a, 8: 0x6a8a4a, 9: 0xf0e8d8, 10: 0xc0a878, 11: 0x54483c, 7: 0xc08a3c },
     scale: 0.955,
@@ -184,7 +195,7 @@
   add('recruit_ginro', {
     parts: ['faceA', 'h_tied', 'shirt', 'slvL', 'hands', 'tunic', 'fur', 'bracer', 'belt', 'pouch', 'trousers', 'boots'],
     body: { sh: 1.03, ch: 1.0, wa: 0.94, ar: 1.02 },
-    face: { w: 0.96, browA: -2, jaw: -0.02, chin: 2, eye: 0.97, nose: 1 },
+    face: { w: 0.965, l: 1.02, jaw: 0.03, chin: 2.5, eye: 0.94, browA: -2.6, browT: 1.1, nose: 1.5, noseL: 0.5, mouth: 1.0 },
     slots: { shirt: { 3: 11 }, slvL: { 3: 11, 9: 11 } },
     pal: { 1: 0xe6b490, 2: 0xd2d8e6, 4: 0x7e8ba6, 5: 0x4d4038, 8: 0x7fb0c8, 10: 0xd8dee8, 11: 0x3a3e4a, 14: 0xe4e2dc, 15: 0x9aa0ae },
     scale: 1.05,
@@ -193,8 +204,8 @@
   add('recruit_shoken', {
     parts: ['faceG', 'h_bun', 'glasses', 'robe', 'hands', 'stole', 'sash', 'shoes'],
     body: { ...WOMAN, bu: 0.018, lg: 1.0 },
-    face: { w: 0.96, l: 1.02, browA: 0, eye: 1.02, chin: 1, smile: 0.6 },
-    pal: { 1: 0xe6bb9c, 2: 0x8a8a9c, 3: 0x43587e, 7: 0xd08a9c, 6: 0xd0b26c, 8: 0x4d6a92, 10: 0xd8c48c },
+    face: { w: 0.95, l: 1.03, cheek: -1.5, eye: 1.0, browA: -0.8, brow: 0.8, browT: 0.85, chin: 1.5, chinW: -0.06, nose: 1, mouth: 0.94, smile: 0.4 },
+    pal: { 1: 0xe6bb9c, 2: 0x83828a, 3: 0x43587e, 7: 0xd08a9c, 6: 0xd0b26c, 8: 0x4d6a92, 10: 0xd8c48c },
     scale: 0.98,
   });
 
@@ -206,6 +217,7 @@
     face: { w: 0.97, cheek: -2, nose: 3, browT: 1.3, browA: -1, jaw: 0.02, l: 1.02 },
     tuck: 70,
     slots: { strawhat: { 9: 14 } },
+    tan: 1,
     pal: { 1: 0xc08660, 2: 0x262224, 4: 0x33596e, 7: 0xb4553f, 8: 0x3f3426, 9: 0xcfc7b2, 10: 0x9fb0ae, 11: 0x5c564a, 14: 0xd9b56e, 5: 0x5c4230 },
     scale: 1.01,
   });
@@ -213,7 +225,7 @@
   add('quinsia_shop', {
     parts: ['faceF', 'h_wavy', 'shirt', 'slvL', 'hands', 'bodice', 'skirt', 'sash', 'necklace', 'pouch', 'shoes'],
     body: { ...WOMAN, bu: 0.030, hi: 1.06, lg: 1.0 },
-    face: { w: 0.99, browA: -0.5, mouth: 1.1, smile: 1.6, nose: 0.5, eye: 1.0 },
+    face: { w: 1.01, l: 1.035, jaw: 0.05, eye: 0.98, browA: -1.8, brow: 1.4, mouth: 1.13, smile: 1.8, nose: 1.2, cheek: -1.5 },
     pal: { 1: 0xd9a47c, 2: 0x7c3f2c, 4: 0xa4683a, 7: 0x1f7f84, 6: 0xd8a944, 8: 0x4a7f6a, 9: 0xf2e8d4, 10: 0xd8b064, 11: 0x74402e },
     scale: 0.99,
   });
@@ -223,6 +235,7 @@
     body: { ...BIG, be: 0.085, wa: 1.22, hi: 1.10, ar: 1.22, lg: 0.97 },
     face: { w: 1.07, cheek: 4, nose: 3, noseW: 0.15, smile: 1.6, browA: 1.5, jaw: 0.05 },
     fit: { apronW: 0.975 },
+    tan: 1,
     pal: { 1: 0xc98e68, 2: 0x332c2a, 4: 0x3f6f6c, 7: 0xb23c34, 8: 0x4a5c5a, 9: 0xeee4cf, 10: 0xd2b070, 11: 0x434048 },
     scale: 1.075,
   });
@@ -230,7 +243,7 @@
   add('recruit_seikan', {
     parts: ['faceF', 'h_wavy', 'shirt', 'slvL', 'hands', 'plate', 'pauld', 'bracer', 'cape', 'belt', 'trousers', 'boots'],
     body: { ...WOMAN, sh: 0.93, ch: 0.94, bu: 0.012, ar: 0.92, lg: 1.0 },
-    face: { w: 0.97, browA: -1.5, jaw: 0.0, chin: 1, eye: 1.0 },
+    face: { w: 0.96, l: 1.03, jaw: 0.03, chin: 1.5, eye: 0.97, browA: -2.6, browT: 1.1, nose: 1.4, noseL: 0.6, mouth: 0.95, smile: 0.2 },
     pal: { 1: 0xf0c6a6, 2: 0xe0cb90, 5: 0x8a6a48, 6: 0xe0b858, 7: 0x8f97b4, 8: 0x4a78b4, 9: 0xdcdae0, 10: 0xd9b45a, 11: 0x5a627c, 13: 0xc9ced8 },
     scale: 1.01,
   });
@@ -240,7 +253,7 @@
   add('towa', {
     parts: ['faceF', 'h_long', 'robe', 'hands', 'sash', 'shoes'],
     body: { ...WOMAN, sh: 0.82, ch: 0.85, wa: 0.80, hi: 0.95, bu: 0.016, ar: 0.74, lg: 1.02, ha: 0.86 },
-    face: { w: 0.95, l: 1.01, eye: 1.08, nose: -1.5, chinW: -0.1, mouth: 0.92, browA: 1.5, browT: 0.8 },
+    face: { w: 0.93, l: 1.0, eye: 1.10, nose: -1.5, chinW: -0.13, mouth: 0.87, browA: 2.2, browT: 0.7, cheek: -1 },
     pal: { 1: 0xfae4de, 2: 0xf2f2fc, 3: 0xf0f0f6, 4: 0xe0e2f2, 5: 0xd6d4e4, 7: 0xaab4e0, 8: 0x8a94e0, 10: 0xb8bfe2, 15: 0xb9b6c6 },
     scale: 0.985,
   });
@@ -258,7 +271,7 @@
   add('lunaria_shop', {
     parts: ['faceF', 'h_bob', 'ears', 'shirt', 'slvL', 'hands', 'bodice', 'skirt', 'sash', 'pouch', 'shoes'],
     body: { ...WOMAN, sh: 0.84, lg: 0.96, hd: 1.03 },
-    face: { eye: 1.1, w: 1.02, l: 0.96, nose: -2.5, chin: -2, smile: 1.8, cheek: 2.5 },
+    face: { w: 1.035, l: 0.94, eye: 1.12, nose: -3, chin: -3, cheek: 3.5, mouth: 0.96, smile: 2.2, brow: 1.2, browT: 0.9 },
     pal: { 1: 0xf6d6c8, 2: 0xecebf8, 4: 0x8088c0, 5: 0x9a8aa0, 7: 0xe6b7c4, 8: 0xc05a78, 9: 0xf4f2fa, 10: 0xe2d29a, 11: 0xb4b8da, 15: 0xb8b2c4 },
     scale: 0.90,
   });
@@ -270,7 +283,7 @@
     body: { sh: 1.02 }, face: { browA: -1 }, pal: { 2: 0x6e5540 }, scale: 1.02,
   });
   add('adv_sword_f', {
-    parts: ['faceF', 'h_tied', 'shirt', 'slvL', 'hands', 'tunic', 'pauld', 'bracer', 'belt', 'trousers', 'boots'],
+    parts: ['faceF', 'h_messy', 'shirt', 'slvL', 'hands', 'tunic', 'pauld', 'bracer', 'belt', 'trousers', 'boots'],
     body: { ...WOMAN, le: 0.98 }, face: { browA: -1 }, pal: { 2: 0x6e5540 }, scale: 0.98,
   });
   add('adv_knight', {
@@ -278,7 +291,7 @@
     body: { sh: 1.08, ch: 1.05, ar: 1.1 }, face: { jaw: 0.05 }, pal: { 2: 0x6e5540 }, scale: 1.05,
   });
   add('adv_mage_f', {
-    parts: ['faceF', 'h_wavy', 'robe', 'hands', 'mantle', 'sash', 'shoes'],
+    parts: ['faceF', 'h_long', 'robe', 'hands', 'mantle', 'sash', 'shoes'],
     body: { ...WOMAN }, face: { eye: 1.05 }, pal: { 2: 0x6e5540, 3: 0xe2dccd }, scale: 0.97,
   });
   add('adv_mage_m', {
@@ -323,6 +336,7 @@
   add('town_m', {
     parts: ['faceB', 'h_crop', 'shirt', 'slvS', 'hands', 'vest', 'sash', 'trousers', 'boots'],
     body: { ...BIG, sh: 1.08, ar: 1.16, wa: 1.0 }, face: { cheek: 2, smile: 1.4, browA: 1.5, nose: 2 },
+    tan: 1,
     pal: { 1: 0xd09a70, 2: 0x5a4030, 4: 0x6e6448, 7: 0x9c4a3a, 8: 0x5a4632, 9: 0xd9ceb6, 10: 0x8a744e, 11: 0x4c463e }, scale: 1.01,
   });
   add('town_old', {
@@ -339,25 +353,25 @@
 
   // ======== 子ども ========
   const CHILD = { sh: 0.80, ch: 0.88, wa: 0.98, hi: 0.94, ar: 0.86, le: 0.92, lg: 0.84, hd: 1.36, ha: 0.98, ft: 1.04, nk: 0.78, nl: 0.036 };
-  const KID = { w: 1.06, l: 0.86, eye: 1.24, nose: -5, noseW: -0.1, chin: -5, cheek: 6, browT: 0.62, brow: 3, browA: 4, jaw: -0.10, mouth: 0.94, smile: 2.2 };
-  const BOY = { ...KID, w: 1.08, browT: 0.95, browA: 2.5, eye: 1.16, cheek: 5, smile: 2.6 };
+  const KID = { smile: 1.4 };
+  const BOY = { w: 1.03, browT: 1.25, jaw: 0.04, nose: 0.8, smile: 1.4 };
   add('child_boy', {
-    parts: ['faceF', 'h_messy', 'shirt', 'slvS', 'hands', 'vest', 'trousers', 'shoes'],
+    parts: ['faceC', 'h_messy', 'shirt', 'slvS', 'hands', 'vest', 'trousers', 'shoes'],
     body: CHILD, face: BOY,
     pal: { 1: 0xf2c4a0, 2: 0x7a5434, 4: 0x6a8a5a, 11: 0x5a4c3c, 8: 0x5a7a4a }, scale: 0.74,
   });
   add('child_girl', {
-    parts: ['faceF', 'h_braids', 'shirt', 'slvS', 'hands', 'bodice', 'skirt', 'flower', 'shoes'],
-    body: CHILD, face: KID,
+    parts: ['faceC', 'h_braids', 'shirt', 'slvS', 'hands', 'bodice', 'skirt', 'flower', 'shoes'],
+    body: CHILD, face: KID, grow: { h_braids: 0.004 },
     pal: { 1: 0xf4c8a8, 2: 0xb08048, 4: 0xb05a4a, 7: 0xf0d060, 11: 0xc88a5a, 8: 0x4a7a9a }, scale: 0.72,
   });
   add('child_hare', {
-    parts: ['faceF', 'h_messy', 'ears', 'shirt', 'slvS', 'hands', 'vest', 'sash', 'trousers', 'shoes'],
+    parts: ['faceC', 'h_messy', 'ears', 'shirt', 'slvS', 'hands', 'vest', 'sash', 'trousers', 'shoes'],
     body: CHILD, face: BOY,
     pal: { 1: 0xf6d8ca, 2: 0xe6e4f0, 4: 0x6a74a8, 7: 0xd2c48e, 8: 0xb84a5e, 9: 0xf0eef6, 10: 0xd2c48e, 11: 0x565a80, 15: 0xb8b4c4 }, scale: 0.72,
   });
   add('child_hare2', {
-    parts: ['faceF', 'h_bob', 'ears', 'shirt', 'slvS', 'hands', 'bodice', 'skirt', 'sash', 'shoes'],
+    parts: ['faceC', 'h_bob', 'ears', 'shirt', 'slvS', 'hands', 'bodice', 'skirt', 'sash', 'shoes'],
     body: CHILD, face: KID,
     pal: { 1: 0xf6d8ca, 2: 0xf0eef8, 4: 0xb08aa8, 7: 0xe6b7c4, 8: 0xb84a5e, 9: 0xf0eef6, 10: 0xe2d29a, 11: 0x8a90bc, 15: 0xb8b4c4 }, scale: 0.69,
   });

@@ -10,7 +10,9 @@ G.Pet = (() => {
     .filter(id => G.Items.count(id) > 0);
 
   // 弱った敵の頭上に「食べさせられる」印を出すか(UI/enemyから参照)
-  const canTame = e => e.kind === 'enemy' && !e.dead && !e.def.boss && !e.def.unique && e.hp / e.hpMax <= 0.25;
+  // 主(ボス)と、その体の一部や呼び出された物(data の part)は、餌では動かない。記録から出た影(echo)も同じ
+  const wild = def => !!def && !def.boss && !def.unique && !def.part;
+  const canTame = e => e.kind === 'enemy' && !e.dead && wild(e.def) && !e.master && !e.rider && !e.echo && e.hp / e.hpMax <= 0.25;
 
   const tryTame = (enemy, foodId) => {
     if (!canTame(enemy)) { G.ui.toast('もっと弱らせないと食べてくれない'); return false; }
@@ -210,13 +212,17 @@ G.Pet = (() => {
 
   const load = d => {
     if (!d) return;
-    S.list = d.list || []; S.active = d.active || [];
+    // 主の触手などを仲間にできた頃の記録: その分だけ帰して、残りの仲間と同行の番号はそのまま引き継ぐ
+    const all = (d.list || []).filter(s => s && s.defId), def = s => G.DATA.enemies[s.defId], gone = all.filter(s => def(s) && !wild(def(s)));
+    S.list = all.filter(s => !gone.includes(s));
+    S.active = (d.active || []).map(i => S.list.indexOf((d.list || [])[i])).filter((i, n, a) => i >= 0 && a.indexOf(i) === n);
+    for (const s of gone) G.game.defer(1.5, () => G.ui.toast(`『${s.nick}』(${def(s).name})は、主のもとへ帰っていった`, { icon: 'paw' })); // 幕が上がってから知らせる
   };
   const save = () => ({ list: S.list, active: S.active });
   const reset = () => { S.list = []; S.active = []; };
 
   return {
-    tryTame, canTame, feed, hungry, onKill, need, likes: (e, foodId) => (LIKES[e.defId] || []).includes(foodId), summonAll, dismissAll, sync, foodIds, MAX,
+    tryTame, canTame, wild, feed, hungry, onKill, need, likes: (e, foodId) => (LIKES[e.defId] || []).includes(foodId), summonAll, dismissAll, sync, foodIds, MAX,
     get list() { return S.list; }, get active() { return S.active; },
     save, load, reset,
     setActive(indices) { S.active = indices.slice(0, MAX); },

@@ -339,6 +339,9 @@ G.ui = (() => {
     const a = Math.atan2(gy - p.y, gx - p.x) - (c ? c.yaw : -Math.PI / 2), sx = Math.sin(a), sy = -Math.cos(a);
     const cx = (free.x0 + free.x1) / 2, cy = (free.y0 + free.y1) / 2, k = Math.min((free.x1 - cx) / Math.max(1e-3, Math.abs(sx)), (free.y1 - cy) / Math.max(1e-3, Math.abs(sy)));
     let x = cx + sx * k, y = cy + sy * k;
+    // 目的が後ろにあると、矢じりと距離が主人公の体に重なる。その時は、画面の横の縁へ寄せる
+    const m0 = place(p.x, p.y, 0), m1 = place(p.x, p.y, 1.9);
+    if (m0 && m1 && Math.abs(x - m0.x) < 74 && y > m1.y - 24 && y < m0.y + 34) x = sx >= 0 ? free.x1 : free.x0;
     for (const b of G.input.touchMode ? G.input.touchButtons : []) if (!b.off && Math.hypot(x - b.x, y - b.y) < b.r + 20) y = b.y - b.r - 22;
     for (const r of S.hudRects) if (x + 18 > r[0] && x - 18 < r[0] + r[2] && y + 14 > r[1] && y - 14 < r[1] + r[3]) x = r[0] + r[2] + 24; // 目的の札や知らせには重ねず、その右へ
     if (under(x, y) || x > free.x1) return;
@@ -386,10 +389,10 @@ G.ui = (() => {
         const pr = G.R3D.project(p.x, p.y);
         if (pr) { px = pr.x; py = pr.y; }
       }
-      const a = Math.min(0.94, G.world.S.inkT * 0.5 + 0.3);
+      const a = Math.min(0.86, G.world.S.inkT * 0.5 + 0.3); // 主の影と攻撃の印は、うっすら分かるまでにとどめる
       ctx.save(); ctx.translate(px, py); ctx.globalAlpha = a;
       ctx.fillStyle = G.Sprite.memoGrad('ink', () => {
-        const grad = ctx.createRadialGradient(0, 0, 60, 0, 0, 190);
+        const grad = ctx.createRadialGradient(0, 0, 80, 0, 0, 290);
         grad.addColorStop(0, 'rgba(2,4,10,0)'); grad.addColorStop(1, 'rgba(2,4,10,1)');
         return grad;
       });
@@ -490,7 +493,7 @@ G.ui = (() => {
     // ---- 左の列: 次の目的(押すとクエスト画面)。戦い・案内・深海では引っこめる ----
     const zoneTitle = S.banners.length > 0 && wide;
     const chipOn = play && !boss && S.fightT <= 0 && p.oxygen === undefined && !zoneTitle && G.settings.showGuide !== false && S.next;
-    S.chipA = chipOn ? Math.min(1, S.chipA + 0.08) : Math.max(0, S.chipA - 0.12);
+    S.chipA = chipOn ? Math.min(1, S.chipA + 0.08) : boss ? 0 : Math.max(0, S.chipA - 0.12); // 主の名の帯と同じ場所なので、すぐ下げる
     if (S.chipA > 0 && S.next) {
       const g = S.goal, far = g ? Math.round(G.U.dist(g.x, g.y, p.x, p.y) / 20) : 0;
       const sub = S.next.clear ? '' : g ? `${g.kind === 'exit' && g.label ? `${g.label.split(' - ')[0]}へ ` : ''}${far}m` : 'くわしくは押して確認';
@@ -514,18 +517,25 @@ G.ui = (() => {
     const cx = w / 2;
     let my = wide ? Math.max(top + 54, boss ? y + 14 : 0) : y + 14, bx0 = 0, sosEnd = 0; // 酸素などの帯があれば、その下
     if (boss) {
-      const bbw = wide ? Math.min(R - L - 56, 420) : (mb ? mb.x - mb.r - 12 : R) - L, uni = boss.def.unique; // 縦画面はメニューの左に収める
-      bx0 = wide ? cx : L + bbw / 2;
+      // 横画面: 体力の数字と所持金のあいだ、いちばん上の縁に置く(下げると、剣の間合いで主の頭に掛かる)
+      const g0 = bx + bw + 14 + T.width(ctx, Math.ceil(p.hpMax), T.font(13, 'bold')) + 12, g1 = rl - 12, high = wide && g1 - g0 > 190;
+      const bbw = high ? Math.min(g1 - g0, 420) : wide ? Math.min(R - L - 56, 420) : (mb ? mb.x - mb.r - 12 : R) - L, uni = boss.def.unique; // 縦画面はメニューの左に収める
+      if (high) my = top + 9;
+      bx0 = high ? G.U.clamp(cx, g0 + bbw / 2, g1 - bbw / 2) : wide ? cx : L + bbw / 2;
       S.bossLag = S.bossRef === boss ? S.bossLag + (boss.hp / boss.hpMax - S.bossLag) * 0.05 : boss.hp / boss.hpMax; S.bossRef = boss;
       if (boss.def.title) T.text(ctx, boss.def.title, bx0 - bbw / 2, my + 8, { size: 11, weight: 'bold', color: uni ? '#d9c6ff' : '#f0b9a8' });
-      T.text(ctx, boss.def.name, bx0, my + 10, { size: 16, weight: 'bold', face: 'mincho', align: 'center', spacing: 2, max: bbw - 90 });
+      // 名は真ん中に。帯が短い時は、肩書きの右へ寄せて名を切らない
+      const tw1 = boss.def.title ? T.width(ctx, boss.def.title, T.font(11, 'bold')) + 10 : 0, room = bbw - tw1;
+      let ns = 16; while (ns > 12 && T.spaced(ctx, boss.def.name, T.font(ns, 'bold', 'mincho'), 2) > room) ns--;
+      const nw1 = Math.min(room, T.spaced(ctx, boss.def.name, T.font(ns, 'bold', 'mincho'), 2));
+      T.text(ctx, boss.def.name, Math.max(bx0, bx0 - bbw / 2 + tw1 + nw1 / 2), my + 10, { size: ns, weight: 'bold', face: 'mincho', align: 'center', spacing: 2, max: room + 2 });
       T.bar(ctx, bx0 - bbw / 2, my + 17, bbw, 6, boss.hp / boss.hpMax, { color: boss.untargetable ? '#77819a' : uni ? '#a988ec' : '#e0644a', lag: S.bossLag });
       S.hudRects.push(Object.assign([bx0 - bbw / 2, my - 8, bbw, 34], { solid: true })); // 数字もここを避ける
       const arms = boss.untargetable && boss.tents ? boss.tents.filter(x => !x.dead).length : 0;
       if (arms) { // 触手が残る間は、本体に傷を負わせられない
         T.icon(ctx, 'lock', bx0 - 38, my + 33, 14, C.ivory, { shadow: 1 });
         T.text(ctx, `触手 あと${arms}本`, bx0 - 28, my + 37.5, { size: 12, weight: 'bold', color: C.ivory });
-        S.hudRects.push([bx0 - 50, my + 24, 110, 18]);
+        S.hudRects.push(Object.assign([bx0 - 50, my + 24, 110, 18], { solid: true })); // 「効かない」などを、この行に重ねない
         my += 16;
       }
       my += 34;
@@ -610,10 +620,13 @@ G.ui = (() => {
     while (size > 16 && T.spaced(ctx, b.title, T.font(size, 'bold', 'mincho'), sp) > maxW) size--;
     ctx.font = T.font(size, 'bold', 'mincho');
     const lines = T.spaced(ctx, b.title, ctx.font, sp) > maxW ? wrapLines(ctx, b.title, maxW * 0.86).slice(0, 2) : [b.title];
-    const half = Math.max(...lines.map(l => T.spaced(ctx, l, ctx.font, sp)), b.sub ? T.width(ctx, b.sub, T.font(12)) : 0) / 2; // 横の画面で、左の知らせに届かない題字は、下げずにいつもの高さに出す
+    // 縦画面の添え書きは、道の両わきの門札や立て札に掛からない幅で折り返す
+    const subs = !b.sub ? [] : wide || T.width(ctx, b.sub, T.font(12)) <= 264 ? [b.sub] : (ctx.font = T.font(12), wrapLines(ctx, b.sub, Math.max(150, T.width(ctx, b.sub, ctx.font) * 0.56)));
+    ctx.font = T.font(size, 'bold', 'mincho');
+    const half = Math.max(...lines.map(l => T.spaced(ctx, l, ctx.font, sp)), ...subs.map(l => T.width(ctx, l, T.font(12)))) / 2; // 横の画面で、左の知らせに届かない題字は、下げずにいつもの高さに出す
     b.y = Math.max(b.y || 0, top + (boss ? wide ? 128 : 170 : wide ? 78 : 150), h * (wide ? 0.25 : 0.235), wide && (!S.toasts.length || S.colR < cx - half - 12) ? 0 : S.colEnd + size + (b.eyebrow ? 34 : 14)); // 左の列の知らせより下
     let y = b.y + rise;
-    const A0 = ctx.globalAlpha, bh = (b.eyebrow ? 22 : 0) + lines.length * (size + 8) + (b.sub ? 30 : 10);
+    const A0 = ctx.globalAlpha, bh = (b.eyebrow ? 22 : 0) + lines.length * (size + 8) + (b.sub ? 13 + 17 * subs.length : 10);
     const box = [cx - maxW * 0.44, y - size - (b.eyebrow ? 20 : 2), maxW * 0.88, bh + 6], f = focus(ctx, w, h);
     if (a > 0.3) S.noticeBox = box; // 名札はここを避ける
     S.noticeK = a;
@@ -628,7 +641,7 @@ G.ui = (() => {
     if (b.eyebrow) { T.text(ctx, b.eyebrow, cx, y - size - 7, { size: 12, weight: 'bold', align: 'center', spacing: 3, color: ex ? C.violet : C.gold }); }
     for (const l of lines) { T.text(ctx, l, cx, y, { size, weight: 'bold', face: 'mincho', align: 'center', spacing: sp, color: col }); y += size + 8; }
     T.rule(ctx, cx, y - size + 6, (zone ? 220 : 150) * T.ease(b.t / 0.8), line, 0.85);
-    if (b.sub) T.text(ctx, b.sub, cx, y - size + 28, { size: 12, align: 'center', color: '#e3dfd2', max: w - 28 });
+    subs.forEach((l, i) => T.text(ctx, l, cx, y - size + 28 + i * 17, { size: 12, align: 'center', color: '#e3dfd2', max: w - 28 }));
     ctx.globalAlpha = A0;
   };
 

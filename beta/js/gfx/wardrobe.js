@@ -9,6 +9,7 @@
   const SRC = 'folk';
   const EYE = 1.565; // 目の高さ(m)
   const MM = 0.00103; // 頭ローカル mm → m
+  let EX = 31.5; // 目の中心(mm)。骨組みは 31.5、顔ごとの値は js/models/folk.js の meta.eyeX
   const HIP = 0.935;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -133,32 +134,32 @@
         Z += c * 0.5;
       }
       if (f > 0) {
-        if (F.chin) Y -= F.chin * smooth(-62, -108, Y) * f;
+        if (F.chin) Y -= F.chin * smooth(-76, -112, Y) * f;
         if (F.chinW) a *= 1 + F.chinW * smooth(-70, -100, Y) * f;
-        const n = bell(a, 20) * bell(Y + 28, 22) * smooth(72, 96, Z);
+        const n = bell(a, 20) * bell(Y + 35, 22) * smooth(72, 94, Z);
         if (n > 0.001) {
           Z += F.nose * n;
           Y -= F.noseL * n;
           a *= 1 + F.noseW * n;
         }
         if (F.mouth !== 1 || F.smile) {
-          const m = bell(Y + 56, 14) * smooth(60, 78, Z) * (1 - smooth(34, 52, a));
+          const m = bell(Y + 65, 13) * smooth(56, 74, Z) * (1 - smooth(32, 50, a));
           a *= 1 + (F.mouth - 1) * m;
           Y += F.smile * m * smooth(8, 28, a);
         }
         if (F.eye !== 1 || F.eyeX) {
-          const dx = a - 34;
+          const dx = a - EX;
           const e = Math.exp(-Math.pow((dx * dx + Y * Y * 1.4) / 900, 2)) * smooth(28, 48, Z);
-          a = 34 + dx * (1 + (F.eye - 1) * e) + F.eyeX * e;
+          a += (dx * (F.eye - 1) + F.eyeX) * e * smooth(0, 13, a); // 鼻すじの上は動かさない(左右の面が離れて穴があく)
           Y *= 1 + (F.eye - 1) * e;
         }
       }
     }
-    if (face === 2) { // 眉
-      const t = (a - 34) / 20;
-      Y = lerp(20, Y, F.browT) + F.brow - F.browA * t;
+    if (face && face < 3 && Y > 6 && Y < 44 && Z > 30) { // 眉は肌に描いてあるので、眉のまわりの肌ごと動かす
+      const m = smooth(7, 15, Y) * smooth(44, 28, Y) * smooth(30, 46, Z) * smooth(2, 9, a);
+      Y += ((21 - Y) * (1 - F.browT) * 0.5 + F.brow - F.browA * (a - EX) / 20) * m;
     }
-    const nk = Y < -100 ? smooth(-100, -150, Y) : 0;
+    const nk = face !== 3 && Y < -100 ? smooth(-100, -150, Y) : 0; // 3 = 髪。長い髪やお下げは首の太さに合わせず、頭の大きさのまま垂らす
     const k = lerp(B.hd, 1, nk);
     const w = lerp(B.hd, B.nk, nk);
     o[0] = s * a * MM * w;
@@ -314,10 +315,12 @@
     return (x - E[0]) * (H[0] - E[0]) + (y - E[1]) * (H[1] - E[1]) + (z - E[2]) * (H[2] - E[2]) > 0.09 * Math.hypot(H[0] - E[0], H[1] - E[1], H[2] - E[2]);
   };
   const inSash = (x, y) => y > 0.955 && y < 1.018; // 飾り帯の中の布。全部の頂点が帯の中の三角形だけ省く
+  const inBust = (x, y, z) => y < 1.36 && (x > 0.1 || z < -0.03); // 顔の部品に付いている胸もと。えりの開きのほかは服の中
   const inSashMantle = (x, y, z) => inSash(x, y) || inMantle(x, y, z);
   // 1点でも隠れる三角形は省く(境目が上着の中なので、ぎざぎざは見えない)
   inSleeve.any = inVestCoat.any = inCoat.any = inBracer.any = inCapBracer.any = true;
   function hidden(g, parts) {
+    if (/^face/.test(g)) return inBust;
     if (/^(vest|bodice)$/.test(g) && parts.includes('apronW')) return underApron;
     if (g === 'slvL' && parts.includes('coat')) return inCoat;
     if (g === 'slvL' && parts.includes('bracer')) return parts.includes('tunic') ? inCapBracer : inBracer;
@@ -344,6 +347,7 @@
     const body = { ...BODY, ...(recipe.body || {}) };
     const look = { ...FACE, ...(recipe.face || {}) };
     const pos = n => src.bones[D.id[n]].pos;
+    const ex = (src.meta.eyeX || {})[recipe.parts.find(q => q.startsWith('face'))] || 31.5;
     ARM = [pos('armL'), pos('foreL'), pos('handL')];
     LEG = [pos('thighL'), pos('shinL'), pos('footL')];
     const zone = src.bones.map(b => zoneOf(b.name));
@@ -374,6 +378,7 @@
       yield;
       B = body; // 途中で別の人の組み立てが挟まっても混ざらないように、毎回置き直す
       F = look;
+      EX = ex;
       const dv = new DataView(p.v.buffer, p.v.byteOffset, p.v.byteLength);
       const slots = recipe.slots && recipe.slots[g];
       const isHair = g.startsWith('h_');
@@ -387,7 +392,9 @@
       const low = crop ? new Uint8Array(p.n) : null;
       const over = wears('robe') || wears('bodice') || wears('vest');
       const cinch = wears('sash') && /^(robe|bodice|vest|tunic|skirt|stole)$/.test(g);
-      const slim = g === 'trousers' && wears('tunic');
+      const tunic = wears('tunic');
+      const slim = g === 'trousers' && tunic;
+      const under = g === 'skirt' && wears('vest'); // 胴着のすそから、スカートの腰がのぞかないように
       const inBand = crop === underApron; // 前掛けの帯の下へ、胴着のすそを細めて差し込む
       const grow = (recipe.grow && recipe.grow[g]) || (g === 'vest' ? 0.004 : g === 'sash' && over ? 0.007 : 0); // 重ね着で突き抜けるときに少しふくらませる(m)
       for (let i = 0; i < p.n; i++) {
@@ -407,6 +414,19 @@
         nx /= nl;
         ny /= nl;
         nz /= nl;
+        // えりの開きの外にある胸もとの肌と、上っ張りの下のシャツは、服の中へ沈める(粗い布から三角にのぞかないように)
+        if (y < 1.405 && (isFace || (g === 'shirt' && tunic))) {
+          const V = isFace ? 0.046 : lerp(0.032, 0.068, smooth(1.26, 1.36, y));
+          const k = (isFace ? 0.016 : 0.007) * Math.max(smooth(V, V + 0.028, x), smooth(-0.005, -0.03, z)) * smooth(1.405, 1.375, y);
+          x = Math.max(0, x - nx * k);
+          y -= ny * k;
+          z -= nz * k;
+        }
+        if (under && y > 0.83) {
+          const k = 0.011 * smooth(0.83, 0.875, y);
+          x = Math.max(0, x - nx * k);
+          z -= nz * k;
+        }
         if (low && crop(x, y, z)) {
           low[i] = 1;
           if (crop === underApron) y = WAIST;
@@ -466,7 +486,7 @@
             W[0] += w * (1 - h);
           } else W[zone[j]] += w;
         }
-        const face = isFace && p.v[o + 15] === 15 ? 2 : isFace ? 1 : 0;
+        const face = isFace && p.v[o + 15] === 15 ? 2 : isFace ? 1 : isHair ? 3 : 0;
         warp(x, y, z, W, face, a);
         // 法線: 面に沿った2方向を動かして外積を取り直す
         const e = 0.0012;
@@ -546,6 +566,7 @@
     yield;
     B = body;
     F = look;
+    EX = ex;
     // 使わない骨を落とす
     const keep = src.bones.map((q, i) => !EXTRA.test(q.name) || seen[i]);
     for (let i = src.bones.length - 1; i >= 0; i--) if (keep[i] && src.bones[i].parent >= 0) keep[src.bones[i].parent] = true;
@@ -554,7 +575,7 @@
     const move = (p, z, nm) => {
       W.fill(0);
       W[z] = 1;
-      warp(p[0], p[1], p[2], W, 0, a);
+      warp(/^(eye|lid)[LR]$/.test(nm) ? p[0] + Math.sign(p[0]) * (ex - 31.5) * MM : p[0], p[1], p[2], W, 0, a);
       if (nm === 'neck' || nm === 'clavL' || nm === 'clavR') a[0] = p[0];
       return [a[0], a[1], a[2]];
     };
@@ -719,5 +740,10 @@
     return I;
   }
   const heightOf = name => (list[name].tall || 1.7) * (list[name].scale || 1);
-  gfx.wardrobe = { define, build, ahead, dress, list, made, load, heightOf };
+  // 眉の色: 髪より少し暗く、色みは静かに(金髪や赤毛の眉が、絵の具のように浮かないように)。白髪は白いまま
+  const brow = h => {
+    const c = [16, 8, 0].map(s => (h >> s) & 255), m = Math.max(...c), v = m - Math.min(...c), g = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11, k = m > 150 && v < 40 ? 0.92 : 0.66;
+    return c.reduce((o, x, i) => o | (Math.round((x + (g - x) * 0.25) * k) << [16, 8, 0][i]), 0);
+  };
+  gfx.wardrobe = { define, build, ahead, dress, list, made, load, heightOf, brow };
 })();

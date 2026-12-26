@@ -48,7 +48,7 @@ G.cutin = (() => {
     const a = Math.min(G.U.clamp(t / 0.3, 0, 1), G.U.clamp((S.dur - t) / 0.5, 0, 1));
     const hue = def.unique ? '#d3b4ff' : '#ff9a80', wide = w > h;
     // 3Dではカメラが本物のボスを映すので、肖像は出さない
-    const live = !!(G.gfx && G.gfx.fx && G.gfx.fx.on);
+    const live = !!(G.gfx && G.gfx.scene && G.gfx.scene.active());
     ctx.save();
     // 上下をゆるく暗くして、目を真ん中へ寄せる
     const shade = (y0, y1, k) => {

@@ -124,7 +124,7 @@ void main(){ float r=length(vQ); float a=(exp(-r*r*34.)*1.2+exp(-r*r*6.)*.32)*sm
     update(dt) {
       const p = G.player;
       const boss = G.world.bossActive;
-      const film = (G.cutin && G.cutin.active) || (G.Ending && G.Ending.active); // 主の登場と決着の場面、終章では消しておく
+      const film = (G.cutin && G.cutin.active) || (G.Ending && G.Ending.active) || G.game.mode === 'dialog'; // 主の登場と決着の場面、終章、会話(光の柱が顔にかかる)では消しておく
       const t = G.settings.showGuide !== false && p && !p.dead && !film && !(boss && !boss.dead) ? G.Guide.target() : null;
       on = false;
       const x = t ? t.x / 20 : px;

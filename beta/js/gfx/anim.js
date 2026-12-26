@@ -908,6 +908,13 @@
     qmul(qs, 0, q, i * 4, qr, 0);
     q.set(qs, i * 4);
   };
+  // かなの母音(0 閉じる 1あ 2い 3う 4え 5お)。漢字や記号は、文字の番号から決める
+  const ROWS = ['んっンッまばぱむぶぷマバパムブプ・', 'あかさたなはやらわがざだゃアカサタナハヤラワガザダャァ', 'いきしちにひりぎじみびぴイキシチニヒリギジミビピィ', 'うくすつぬふゆるぐずゅウクスツヌフユルグズュゥ', 'えけせてねへれげぜでめべぺエケセテネヘレゲゼデメベペェ', 'おこそとのほよろをごぞどもぼぽょオコソトノホヨロヲゴゾドモボポョォ'];
+  const vowel = c => {
+    for (let i = 0; i < 6; i++) if (ROWS[i].includes(c)) return i;
+    const n = c.charCodeAt(0);
+    return n < 0x3040 ? 0 : 1 + (n % 5);
+  };
   class Anim {
     constructor(I, o = {}) {
       this.I = I;
@@ -1092,8 +1099,8 @@
         solve(R, C, w < 0.995 ? this.q1 : this.q0, w < 0.995 ? this.t1 : this.t0);
         if (w < 0.995) mixP(this.q0, this.t0, this.q1, this.t1, w, null, nb);
       }
-      let jaw = 0,
-        act = 0;
+      let act = 0,
+        brow = 0;
       for (const l of this.layers) {
         // --- 重ねる動き ---
         if (l.at !== null) l.t = clamp(l.at, 0, 1) * l.c.dur;
@@ -1114,6 +1121,7 @@
         solve(R, C, this.q1, this.t1);
         mixP(this.q0, this.t0, this.q1, this.t1, k, l.mask === 'upper' || l.low < 1 ? this.mask : null, nb, l.mask === 'upper' ? 0 : l.low);
         if (!l.mask) act = Math.max(act, k * l.low);
+        brow = lerp(brow, C[CH.browUp], k);
       }
       // 終わった動きを詰める(配列を作り直さない)
       let keep = 0;
@@ -1123,6 +1131,7 @@
       }
       this.layers.length = keep;
       this.act = act;
+      this.brow = brow;
       const q = this.q0;
       // --- 上乗せ: 加速の傾き・曲がる傾き・のけぞり・視線・まばたき・口 ---
       const kL = 150,
@@ -1167,26 +1176,29 @@
       const lk = 1 - act * 0.7;
       addRot(q, R.neck, this.lkX * 0.28 * lk, this.lkY * 0.25 * lk, 0);
       addRot(q, R.head, this.lkX * 0.42 * lk, this.lkY * 0.45 * lk, 0);
-      const sac = (this.sac = this.sac || { t: 0, x: 0, y: 0 });
-      if ((sac.t -= dt) < 0) {
-        sac.t = 0.5 + Math.random() * 2.2;
-        sac.x = (Math.random() - 0.5) * 9;
-        sac.y = (Math.random() - 0.5) * 4;
-      }
-      const ex = clamp(ty - this.lkX * 0.7 + sac.x, -22, 22),
-        eyy = clamp(tp - this.lkY * 0.7 + sac.y, -10, 12);
-      addRot(q, R.eyeL, ex, eyy, 0);
-      addRot(q, R.eyeR, ex, eyy, 0);
-      this.blinkT -= dt;
-      if (this.blinkT < -0.16) this.blinkT = 1.5 + Math.random() * 4;
-      if (this.blinkT < 0) {
-        const b = sin(clamp(-this.blinkT / 0.16, 0, 1) * Math.PI);
-        addRot(q, R.lidL, 0, b * 40, 0);
-        addRot(q, R.lidR, 0, b * 40, 0);
-      }
-      if (this.talking) {
-        jaw = (0.5 + 0.5 * sin(this.time * 19)) * (0.55 + 0.45 * sin(this.time * 6.3)) * 7;
-        addRot(q, R.jaw, 0, Math.max(0, jaw), 0);
+      if (I.model.face) this.alive(dt, q);
+      else {
+        const sac = (this.sac = this.sac || { t: 0, x: 0, y: 0 });
+        if ((sac.t -= dt) < 0) {
+          sac.t = 0.5 + Math.random() * 2.2;
+          sac.x = (Math.random() - 0.5) * 9;
+          sac.y = (Math.random() - 0.5) * 4;
+        }
+        const ex = clamp(ty - this.lkX * 0.7 + sac.x, -22, 22),
+          eyy = clamp(tp - this.lkY * 0.7 + sac.y, -10, 12);
+        addRot(q, R.eyeL, ex, eyy, 0);
+        addRot(q, R.eyeR, ex, eyy, 0);
+        this.blinkT -= dt;
+        if (this.blinkT < -0.16) this.blinkT = 1.5 + Math.random() * 4;
+        if (this.blinkT < 0) {
+          const b = sin(clamp(-this.blinkT / 0.16, 0, 1) * Math.PI) * (I.model.meta.lidShut || 40); // まぶたが閉じきる角度は頭ごとに違う
+          addRot(q, R.lidL, 0, b, 0);
+          addRot(q, R.lidR, 0, b, 0);
+        }
+        if (this.talking) {
+          const jaw = (0.5 + 0.5 * sin(this.time * 19)) * (0.55 + 0.45 * sin(this.time * 6.3)) * 7;
+          addRot(q, R.jaw, 0, Math.max(0, jaw), 0);
+        }
       }
       I.q.set(q);
       I.t.set(this.t0);
@@ -1196,6 +1208,115 @@
         readWind(this.sp.wind, this.windVec);
         this.sp.step(I, dt, this.time);
       }
+    }
+    // ---- 生きた顔(models.js の face を持つ人だけ)----
+    // look 頭を向ける先 / gaze 目を向ける先(無ければ look) / talking, saying 話しているか・いまの文字 / warm 人あたり 0..1 / greeting あいさつの残り秒
+    // 表情そのもの(口の端・ほお・眉)は I.mood に書き、頂点シェーダが動かす
+    alive(dt, q) {
+      const I = this.I,
+        R = this.R,
+        M = I.model;
+      const S =
+        this.soul ||
+        (this.soul = { x: 0, y: 0, ox: 0, oy: 0, ax: 0, ay: 0, t: 0, away: false, bt: 1 + Math.random() * 3, b: -1, twice: false, joy: 0, met: false, jaw: 0, jt: 0, lip: 0, lt: 0, vt: 0, flash: 0, smile: 0.1 });
+      const warm = this.warm === undefined ? 0.45 : this.warm;
+      // --- 視線: 頭がどう動いても、目は見ている相手から離れない(前のコマの頭の向きから逆算する) ---
+      const T = this.gaze || this.look;
+      const h = R.head * 4,
+        e = R.eyeL * 3,
+        z = R.eyeR * 3;
+      let yaw = 0,
+        pit = 2,
+        seen = false;
+      if (T) {
+        v1[0] = T[0] - (I.wp[e] + I.wp[z]) / 2;
+        v1[1] = T[1] - (I.wp[e + 1] + I.wp[z + 1]) / 2;
+        v1[2] = T[2] - (I.wp[e + 2] + I.wp[z + 2]) / 2;
+        qr[0] = -I.wq[h];
+        qr[1] = -I.wq[h + 1];
+        qr[2] = -I.wq[h + 2];
+        qr[3] = I.wq[h + 3];
+        qrot(v2, 0, qr, 0, v1[0], v1[1], v1[2]);
+        const a = Math.atan2(v2[0], v2[2]) / D;
+        if (abs(a) < 62) {
+          seen = true;
+          yaw = clamp(a, -27, 27);
+          pit = clamp(-Math.atan2(v2[1], Math.hypot(v2[0], v2[2])) / D, -14, 18);
+        }
+      }
+      S.t -= dt;
+      if (S.t < 0) {
+        // 相手の目・口もとを細かく見くらべ、ときどき目をそらして考える
+        const r = Math.random(),
+          far = !S.away && r < (this.gaze ? 0.2 : seen ? 0.38 : 0.55);
+        const was = S.ox;
+        S.away = far;
+        if (far) {
+          S.ox = (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * (seen ? 7 : 11));
+          S.oy = Math.random() < 0.6 ? 2 + Math.random() * 7 : -2 - Math.random() * 4;
+          S.t = 0.35 + Math.random() * (seen ? 0.8 : 1.8);
+        } else {
+          S.ox = (Math.random() - 0.5) * 2.6;
+          S.oy = (Math.random() - 0.3) * 1.8;
+          S.t = seen ? 0.35 + Math.random() * Math.random() * 3.4 : 0.7 + Math.random() * 2.6;
+        }
+        if (abs(S.ox - was) > 7 && S.b < 0 && Math.random() < 0.28) S.bt = 0; // 大きく目を動かす時は、よくまばたきをする
+      }
+      S.x = damp(S.x, clamp(yaw + S.ox, -28, 28), 38, dt);
+      S.y = damp(S.y, clamp(pit + S.oy, -14, 19), 38, dt);
+      addRot(q, R.eyeL, S.x, S.y, 0);
+      addRot(q, R.eyeR, S.x, S.y, 0);
+      // --- まばたき: 素早く閉じ、いちど閉じきってから、ゆっくり開く。間合いは不ぞろいで、たまに2度続く ---
+      let shut = 0;
+      if (S.b < 0) {
+        S.bt -= dt;
+        if (S.bt <= 0) S.b = 0;
+      }
+      if (S.b >= 0) {
+        const t = S.b;
+        shut = t < 0.07 ? smooth(-0.02, 0.07, t) : t < 0.125 ? 1 : 1 - smooth(0.125, 0.31, t);
+        S.b += Math.min(dt, 0.05); // 引っかかったコマでも、閉じきった所を必ず見せる
+        if (t >= 0.31) {
+          S.b = -1;
+          S.twice = !S.twice && Math.random() < 0.16;
+          S.bt = S.twice ? 0.07 + Math.random() * 0.1 : Math.min(9, 1.3 - Math.log(1 - Math.random()) * (this.gaze ? 3.0 : 3.4));
+        }
+      }
+      // --- 機嫌: 顔を合わせた時に眉がふっと上がってほほえみ、だんだん落ち着く ---
+      if (this.greeting > 0) this.greeting -= dt;
+      const met = !!this.gaze || this.greeting > 0;
+      if (met && !S.met) {
+        S.joy = 1;
+        S.flash = 1;
+      }
+      S.met = met;
+      S.joy = damp(S.joy, met ? 0.42 : 0, met ? 0.75 : 0.9, dt);
+      S.flash = damp(S.flash, 0, 2.6, dt);
+      const say = this.talking ? this.saying || '' : '';
+      if (say === '?' || say === '？' || say === '!' || say === '！') S.flash = Math.max(S.flash, 0.7);
+      // --- 口: 送っている文字の母音に合わせて、開き方と形を変える ---
+      S.vt -= dt;
+      if (S.vt <= 0) {
+        const v = say ? vowel(say) : 0;
+        S.vt = say ? 0.075 + Math.random() * 0.055 : 0;
+        S.jt = [0, 7.2, 2.6, 2.2, 4.6, 5.2][v] * (0.75 + Math.random() * 0.45);
+        S.lt = [0, 0.1, 0.85, -0.8, 0.5, -0.6][v];
+      }
+      S.jaw = damp(S.jaw, S.jt, S.jt > S.jaw ? 24 : 17, dt);
+      S.lip = damp(S.lip, S.lt, 16, dt);
+      if (S.jaw > 0.02 && R.jaw >= 0) addRot(q, R.jaw, 0, S.jaw, 0);
+      S.smile = damp(S.smile, warm * (0.3 + 1.3 * S.joy) * (say ? 0.75 : 1), 5, dt);
+      I.mood[0] = S.smile;
+      I.mood[1] = clamp(0.75 * S.flash + this.brow, -1, 1);
+      I.mood[2] = S.lip;
+      // まぶたは、目が下を向けば一緒に下がり、笑うと少し細まる
+      const full = M.meta.lidShut || 34, // 閉じきる角度(度)
+        ease = S.y > 0 ? S.y * 0.55 : S.y * 0.3;
+      const had = (2 * Math.asin(clamp(q[R.lidL * 4], -1, 1))) / D; // 動きのほうが閉じている分(倒れる・ひるむ)
+      I.shut = clamp(Math.max(shut, had / full), 0, 1);
+      const lid = Math.max(0, lerp(ease + S.smile * 3.5 - S.flash * 1.5, full, shut) - had);
+      addRot(q, R.lidL, 0, lid, 0);
+      addRot(q, R.lidR, 0, lid, 0);
     }
     // 地面の高さに足を合わせ、腰を落とす
     plant(dt, act) {

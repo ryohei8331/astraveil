@@ -235,7 +235,7 @@ G.Boss = (() => {
         G.audio.setMood('boss');
       }
     }
-    if (e.engaged) roomy(e, q, dt);
+    if (e.engaged && !(e.state === 'chase' && G.world.animT - e.trekT < 2.5)) roomy(e, q, dt); // 木立を抜ける道の途中では、押し戻さない
     part(e, q, dt);
   };
   // 吠えている間は、考えも足も止める

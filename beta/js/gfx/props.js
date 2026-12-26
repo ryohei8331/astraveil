@@ -121,7 +121,7 @@ ${X.TILE_OUT}`;
   let pMat = null;
   let signTex = null;
   const bakeMaterials = function* () {
-    const n = X.phone ? 384 : 512; // 電話では一回り小さく持つ(7MB 減る)
+    const n = X.phone ? 320 : 512; // 電話では一回り小さく持つ(10MB 減る)
     matTex = X.texture(null, { w: n, h: n, d: MATS, format: 'rgba8', wrap: 'repeat', mips: true, target: 'array', aniso: 8 });
     yield* X.bakeTiles(pMat, matTex, MSTR, n);
   };
@@ -1267,7 +1267,7 @@ void main(){
   } else if(k<2.5){ // 火の粉
     float y=age*iB.y*iB.w; p.y+=y; p.x+=sin(sd*50.+age*9.)*.16*age*2.+w.x*age*.5; p.z+=cos(sd*37.+age*7.)*.16*age*2.+w.y*age*.5; a=pow(1.-age,1.5); p+=(R*q.x+U*q.y)*sz;
   } else if(k<3.5){ // 灯りのにじみ
-    p+=(R*q.x+U*q.y)*sz; p+=(uCamPos-p)*min(.25/max(distance(uCamPos,p),.3),.4); a=iB.y>.5?1.:uLamp;
+    p+=(R*q.x+U*q.y)*sz; p+=(uCamPos-p)*min(.25/max(distance(uCamPos,p),.3),.4); a=(iB.y>.5?1.:uLamp)*smoothstep(.8,2.4,distance(uCamPos,iA.xyz)); // 鼻先の灯りが画面いっぱいの玉にならないように
   } else { // 漂う光の粒
     p+=vec3(sin(uTime*.5+sd*30.),.6*sin(uTime*.7+sd*17.)+age*iB.y,cos(uTime*.43+sd*23.))*vec3(.35,1.,.35); a=sin(age*3.1416); p+=(R*q.x+U*q.y)*sz;
   }
@@ -1372,17 +1372,19 @@ void main(){
         for (const q of b.ix[l]) I[io++] = q + o;
         cnt.push(io - first);
       }
-      const cast = [];
-      for (const s of b.cast || []) {
-        cast.push(io, s.length);
-        for (const q of s) I[io++] = q + o;
-      }
-      b.cast = null;
       const { lo, hi } = b.bounds();
       const ce = lo.map((v, i) => (v + hi[i]) / 2);
-      out.push({ first, cnt, cast, c: ce, r: n ? Math.hypot(hi[0] - ce[0], hi[1] - ce[1], hi[2] - ce[2]) : 0, half: [hi[0] - ce[0], hi[1] - ce[1], hi[2] - ce[2]], name: b.name || '', noShadow: !!b.noShadow, far: b.far || 0, gate: b.gate || null, ring: b.ring || null, fence: !!b.fence });
+      out.push({ first, cnt, cast: [], at: o, c: ce, r: n ? Math.hypot(hi[0] - ce[0], hi[1] - ce[1], hi[2] - ce[2]) : 0, half: [hi[0] - ce[0], hi[1] - ce[1], hi[2] - ce[2]], name: b.name || '', noShadow: !!b.noShadow, far: b.far || 0, gate: b.gate || null, ring: b.ring || null, fence: !!b.fence });
       o += n;
     }
+    // 影の三角形は、段ごとに全部のかたまりを続けて並べる。隣り合って見えているかたまりを、1回の命令で描ける
+    for (let l = 0; l < 2; l++)
+      Bs.forEach((b, i) => {
+        const s = b.cast ? b.cast[l] : [];
+        out[i].cast.push(io, s.length);
+        for (const q of s) I[io++] = q + out[i].at;
+      });
+    for (const b of Bs) b.cast = null;
     return {
       parts: out,
       desc: {
@@ -1507,6 +1509,39 @@ void main(){
   props.fx = (kind, x, y, z, size, speed, seed, life, r, g, b, a) => {
     fxN = fxPush(fxN, kind, x, y, z, size, speed, seed, life, r, g, b, a);
   };
+  // 置いた灯りのにじみと炎は、下がっている門や家が薄れたら一緒に薄れる(灯りだけが宙に残らないように)
+  // 灯りを囲む、いちばん小さなかたまりが持ち主
+  props.holder = (list, x, y, z) => {
+    let own = null;
+    let v = 1e9;
+    for (const c of list) {
+      if (Math.abs(x - c.c[0]) > c.half[0] + 0.5 || Math.abs(y - c.c[1]) > c.half[1] + 0.5 || Math.abs(z - c.c[2]) > c.half[2] + 0.5) continue;
+      const u = (c.half[0] + 0.3) * (c.half[1] + 0.3) * (c.half[2] + 0.3);
+      if (u < v) {
+        v = u;
+        own = c;
+      }
+    }
+    return own;
+  };
+  const hung = []; // {i: fxBuf の番目, a: もとの濃さ, c: 持ち主のかたまり}
+  const hang = () => {
+    hung.length = 0;
+    for (let i = 0; i < fxDyn; i++) {
+      const k = fxBuf[i * 12 + 3];
+      if (k !== FXK.halo && k !== FXK.flame && k !== FXK.spark) continue;
+      const own = props.holder(clusters, fxBuf[i * 12], fxBuf[i * 12 + 1], fxBuf[i * 12 + 2]);
+      if (own) hung.push({ i, a: fxBuf[i * 12 + 11], c: own });
+    }
+  };
+  const swing = cam => {
+    for (const h of hung) {
+      const c = h.c;
+      // 門は画面の外でも決まる。ほかは、最後に描いた時の薄れ方
+      const k = c.gate || (c.ring && !X.camera.clash) ? gone(c, cam, 0) : c.way || 0;
+      fxBuf[h.i * 12 + 11] = h.a * (1 - k);
+    }
+  };
 
   const api = {
     X, W, TM, K,
@@ -1605,7 +1640,7 @@ void main(){
       zoneMesh = null;
       fxMesh = null;
       pMat = X.program('bake-props', X.fsVS, FS_MAT);
-      signTex = X.texture(drawAtlas(), { mips: true, aniso: 8 });
+      signTex = X.texture(drawAtlas(), { mips: true, aniso: 8, format: X.phone ? 'rgba4' : 'rgba8' }); // 平たい色の印と文字なので、16階調で足りる
       pMain = X.program('props', VS, FS);
       pDepth = X.program('props-depth', VS, 'void main(){}', { DEPTH: 1 });
       pFx = X.program('props-fx', VS_FX, FS_FX);
@@ -1651,6 +1686,7 @@ void main(){
       }
       api.list = [];
       fxDyn = fxN;
+      hang();
       if (!fxMesh) {
         fxMesh = X.mesh({
           attributes: { aX: { data: new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), size: 2 } },
@@ -1671,7 +1707,6 @@ void main(){
       fxN = fxDyn;
       for (const f of api.updaters) f(dt);
       for (const f of props.tickers || []) f(dt, api);
-      if (fxMesh && fxN) fxMesh.update('iA', fxBuf, fxN * 12);
       for (const s of slots.values()) if (s.n) s.mesh.update('iA', s.buf, s.n * 16);
     }),
     // かたまりごとに距離で部品の数を変える。見えている三角形が多すぎる時(横持ちで街を見渡す時など)は、切り替えの距離を少しずつ縮める
@@ -1687,12 +1722,21 @@ void main(){
       if (zoneMesh) {
         pDepth.use();
         pDepth.set('uInst', 0);
+        let at = 0;
+        let n = 0;
         for (const c of clusters) {
           if (c.noShadow || !pass.visible(c.c[0], c.c[1], c.c[2], c.r)) continue;
           // 影の絵は1点が約3cm。6mも離れれば細かな部品は写らないので、早めに粗い段へ落とす
           const l = Math.min(1, this.lodOf(c, cam, pass.q.reach * 0.26)) * 2;
-          if (c.cast[l + 1]) zoneMesh.draw(undefined, c.cast[l], c.cast[l + 1]);
+          if (!c.cast[l + 1]) continue;
+          if (n && at + n !== c.cast[l]) {
+            zoneMesh.draw(undefined, at, n);
+            n = 0;
+          }
+          if (!n) at = c.cast[l];
+          n += c.cast[l + 1];
         }
+        if (n) zoneMesh.draw(undefined, at, n);
       }
       let any = false;
       for (const s of slots.values()) {
@@ -1716,17 +1760,25 @@ void main(){
         pMain.set('uGone', 0);
         pMain.set('uInst', 0);
         let was = 0;
+        let at = 0;
+        let n = 0;
         for (const c of clusters) {
           if (!pass.visible(c.c[0], c.c[1], c.c[2], c.r)) continue;
           const k = gone(c, cam, pass.dt);
           if (k > 0.99) continue;
-          const l = this.lodOf(c, cam, pass.q.reach);
-          if (k !== was) {
-            pMain.set('uGone', k);
+          let m = c.cnt[this.lodOf(c, cam, pass.q.reach)];
+          if (!m) continue;
+          if (k !== was || (n && at + n !== c.first)) {
+            if (n) zoneMesh.draw(undefined, at, n);
+            n = 0;
+            if (k !== was) pMain.set('uGone', k);
             was = k;
           }
-          if (c.cnt[l]) zoneMesh.draw(undefined, c.first, c.cnt[l]);
+          if (c.cnt[LODS - 1] - m < 480) m = c.cnt[LODS - 1]; // 残りの細かい部品が僅かなら全部描き、次のかたまりと1回の命令につなげる
+          if (!n) at = c.first;
+          n += m;
         }
+        if (n) zoneMesh.draw(undefined, at, n);
         const t = X.stats.tris - t0;
         if (t > 52000) lodK = Math.max(0.5, lodK * 0.97);
         else if (t < 40000 && lodK < 1) lodK = Math.min(1, lodK + 0.004);
@@ -1748,9 +1800,11 @@ void main(){
       props.stats.tris = X.stats.tris - t0;
       props.stats.calls = X.stats.calls - c0;
     }),
-    transparent: guard(() => {
+    transparent: guard(pass => {
       if (!fxMesh || !fxN) return;
       const gl = X.gl;
+      swing(pass.cam);
+      fxMesh.update('iA', fxBuf, fxN * 12);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);

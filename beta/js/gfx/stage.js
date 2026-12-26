@@ -37,6 +37,9 @@ void main(){ vec3 c=textureLod(uT,vUV,0.).rgb; float L=luma(c); c=mix(c,vec3(L)*
   const FS_PUT = `${CURVE}
 in vec2 vUV; uniform sampler2D uT; uniform vec4 uP; // x 濃さ y 露出 z 彩度
 void main(){ vec4 t=textureLod(uT,vUV,0.); if(t.a<.002){ outColor=vec4(0.); return; } vec3 c=grade(decodeColor(t.rgb/t.a),uP.y,uP.z); outColor=vec4(c,1.)*t.a*uP.x; }`;
+  // 体のある標本のアルファを1にそろえる
+  const FS_FULL = `
+void main(){ outColor=vec4(1.); }`;
   // 足もと: 影と、床に彫った光の輪
   const VS_FLOOR = `
 #include <frame>
@@ -89,6 +92,7 @@ void main(){
   const fresh = () => {
     if (st.gen === X.gen) return;
     st.gen = X.gen;
+    st.sick = false;
     st.cold = st.ms = st.flat = st.pms = st.pflat = st.p8 = null;
     for (const q of queue) q.job = null;
     st.dirty = true;
@@ -271,7 +275,8 @@ void main(){
       const s = X.models.state(n);
       if (s === 'idle') X.models.need(n, true);
       if (s === 'fail') {
-        if (!i) b.bad = true;
+        if (!i && X.models.away(n)) ok = false; // 電波が切れているだけ。裏で頼み直しているので待つ
+        else if (!i) b.bad = true;
         return;
       }
       ok = false;
@@ -314,6 +319,7 @@ void main(){
     out.hi = Math.max(hi + pad, b.def.height ? b.h : hi + pad);
     return out;
   };
+  const FRONT = new Float32Array([0, 1.6, 6]); // 舞台のカメラのあたり
   const moveBody = (b, dt) => {
     const { I, e, def, s } = b;
     b.age += dt;
@@ -334,6 +340,16 @@ void main(){
       I.anim.ground = null;
       I.anim.still = false;
       I.anim.look = null;
+      I.anim.gaze = null;
+    }
+    if (I.model.face) {
+      // 顔の陰をやわらげる灯りを、正面の少し横へ。こちらを向いている間は、見ている人と目が合う
+      const y = I.wp[I.model.id.head * 3 + 1] + 0.1;
+      I.lamp.set([0.75, y + 0.25, 1.35, 3, 0.95, 0.88, 0.8]);
+      if (Math.abs(Math.atan2(Math.sin(b.yaw), Math.cos(b.yaw))) < 1.25 && y > 0.4) {
+        FRONT[1] = y + 0.1;
+        I.anim.gaze = FRONT;
+      }
     }
     if (def.update && !b.mute) {
       try {
@@ -371,9 +387,26 @@ void main(){
     gl.depthMask(true);
     gl.disable(gl.BLEND);
   };
+  // 髪の縁は「割合」をアルファに書く(alpha to coverage)ので、そのままでは画面へ重ねる時に透けて白っぽくなる。
+  // 奥行きが書かれた標本だけを選んで、アルファを1にする
+  const fill = () => {
+    const gl = X.gl;
+    X.program('stage-full', X.fsVS, FS_FULL).use();
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.GREATER);
+    gl.depthMask(false);
+    gl.depthRange(1, 1);
+    gl.colorMask(false, false, false, true);
+    X.drawFS();
+    gl.colorMask(true, true, true, true);
+    gl.depthRange(0, 1);
+    gl.depthMask(true);
+    gl.depthFunc(gl.LEQUAL);
+  };
   // 体を描く。ゼリーや炎のような透ける部分(soft_small.js)は、不透明の後に重ねる
   const solid = list => {
     X.models.draw('main', list);
+    fill();
     if (X.soft && X.soft.solo) for (const I of list) X.soft.solo(I);
   };
   const shadowOf = list => {
@@ -762,7 +795,7 @@ void main(){
       gl.disable(gl.DEPTH_TEST);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      for (const [n, fs] of [['stage-back', FS_BACK], ['stage-put', FS_PUT]]) {
+      for (const [n, fs] of [['stage-back', FS_BACK], ['stage-put', FS_PUT], ['stage-full', FS_FULL]]) {
         const p = X.program(n, X.fsVS, fs).use();
         p.tex('uT', st.cold[2].tex);
         p.set('uP', 0, 1, 1, 0);
@@ -775,13 +808,15 @@ void main(){
       return true;
     },
   ];
-  const NEED = ['stage-floor', 'stage-put', 'stage-cold', 'stage-soft', 'stage-back'];
+  const NEED = ['stage-floor', 'stage-put', 'stage-full', 'stage-cold', 'stage-soft', 'stage-back'];
   // 要るシェーダがそろったか。まだなら待たせず、開いている画面は紺の幕と2Dの絵のままにする(menu_kit.js)
   const have = first => {
     if (st.have === X.gen) return true;
     let ok = true;
     for (const p of X.programs) {
-      if (!NEED.includes(p.name) || p.got) continue;
+      if (!NEED.includes(p.name)) continue;
+      if (p.bad) return !(st.sick = true); // この端末では舞台を出せない。2Dの絵で通す
+      if (p.got) continue;
       if (first) X.ask(p, true);
       ok = false;
     }
@@ -818,6 +853,7 @@ void main(){
     programs() {
       X.program('stage-floor', VS_FLOOR, FS_FLOOR);
       X.program('stage-put', X.fsVS, FS_PUT);
+      X.program('stage-full', X.fsVS, FS_FULL);
       X.program('stage-cold', X.fsVS, FS_COLD);
       X.program('stage-soft', X.fsVS, FS_SOFT);
       X.program('stage-back', X.fsVS, FS_BACK);
@@ -832,11 +868,20 @@ void main(){
     get acts() {
       return st.act; // 下げいこの進み具合(計測用)
     },
+    // 景色はフル3Dで、舞台の用意だけがまだか。この間に平たい絵を出すと、別のゲームのように見える(menu_kit.js は光の柱で待つ)
+    get coming() {
+      return !!X.scene && X.scene.active() && !st.sick;
+    },
+    // 店の人や装備の話が始まったら、メニューを開く前に舞台のシェーダを頼んでおく
+    warm() {
+      if (!X.waiting && X.scene && X.scene.active() && !st.sick) have(true);
+    },
     // コマの初め。true を返したら、世界は描かなくてよい
     begin(dt, w, h) {
       fresh();
       st.frame++;
       st.t += dt;
+      if (G.game.mode === 'dialog') stage.warm();
       const open = COVER.has(G.game.mode) && have(true);
       const s = sigOf(w, h);
       if (open && (st.k <= 0 || st.sig !== s)) {

@@ -69,6 +69,12 @@
       if (this.tick < 28 && a <= edge) return { rung: a, goal: T60 };
       return { rung: need(slow, ROOM), goal: slow };
     }
+    // この重さなら、今の段と間隔のままでよいか(何も変えずに答える)
+    fits(w, tick, js = 0) {
+      if (!this.known || (tick > 0 && Math.abs(tick - this.tick) > 6)) return false;
+      const b = this.best(w, js);
+      return b.rung === this.rung && b.goal === this.goal;
+    }
     // 幕の裏で測った結果を受け取る。段を変えたら true
     tune(w, tick, js = 0) {
       if (tick > 0) this.tick = tick;
@@ -353,6 +359,11 @@
       syncJs = performance.now() - t0;
       syncRung = c.rung;
       setTimeout(poll, 2);
+    },
+    fits(w, tick, js) {
+      const c = get();
+      if (auto()) return c.fits(w, tick, js);
+      return c.known && !(tick > 0 && Math.abs(tick - c.tick) > 6) && c.goal === (c.save || c.tick > 28 || w > T60 * 0.92 ? T30 : T60);
     },
     // 幕の裏の計測。w = 1コマの ms、tick = 何もしない時の呼び出し間隔
     tune(w, tick, js) {

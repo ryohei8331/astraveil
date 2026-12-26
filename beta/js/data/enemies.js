@@ -71,7 +71,7 @@
     drops: [{ item: 'ghost_ash', p: 1 }, { item: 'scroll_utsushimi', p: 0.5 }],
   });
   def('lich_clone', {
-    name: '骸の分身', ai: 'lich_clone', shape: 'lich', color: '#5a4870',
+    name: '骸の分身', part: true, ai: 'lich_clone', shape: 'lich', color: '#5a4870',
     hp: 55, atk: 12, def: 4, speed: 70, r: 10, exp: 15, stella: 30, sight: 300,
     drops: [{ item: 'ghost_ash', p: 0.2 }],
   });
@@ -111,7 +111,7 @@
     drops: [{ item: 'starsteel_scrap', p: 1, qty: 5 }, { item: 'scroll_setsuna', p: 1 }],
   });
   def('mech_horse', {
-    name: '機馬キリュウ', ai: 'mech_horse', shape: 'horse', color: '#4a5563',
+    name: '機馬キリュウ', part: true, ai: 'mech_horse', shape: 'horse', color: '#4a5563',
     hp: 260, atk: 22, def: 12, speed: 160, r: 14, exp: 200, stella: 800, sight: 400,
     noKnockback: true, resist: ['volt'],
     drops: [{ item: 'starsteel_scrap', p: 1, qty: 2 }],

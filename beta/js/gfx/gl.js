@@ -238,7 +238,10 @@
   X.missing = 0; // このコマで飛ばした、要るシェーダの数(0 になるまで幕を上げない)
   X.lack = 0; // このコマで飛ばした、あとからでもよい物の数
   X.must = 0; // このコマで飛ばした、これが無いと世界に見えない物の数(幕を早めに上げる時でも、これだけは待つ)
+  X.dark = 0; // このコマで飛ばした、大きな影の数(そろうまで影は落とさない)
+  X.CASTS = /^(terrain|props|plant|rock|landmark)-depth$|^model-shadow$/; // 鳥や小物の影は待たない
   const skipped = p => {
+    if (X.CASTS.test(p.name)) X.dark++;
     if (p.later) X.lack++;
     else {
       X.missing++;
@@ -249,12 +252,15 @@
   // だから初めて使ったあとの少しの間(quiet)は、何も尋ねない。題字の間(soft)は、描くことも頼まない(calm)
   X.BLOCKS = { Frame: 0, Skin: 3, SoftSkin: 5 };
   X.soft = false;
+  X.hold = false; // 最初に要る物を頼み終えるまで、あとからでもよい物を始めない
+  X.WIDE = 2; // 待たせている間に並べておく本数。4 にすると、先に要る焼き物が後の物と分け合って遅れた(WebKit で実測)
   X.haste = false; // 幕の裏: 止まってもよいので、とにかく急ぐ
   let calmT = 0,
     calmMs = 220;
   const settle = () => {
     X.newT = performance.now();
-    calmT = Math.max(X.newT, calmT) + calmMs;
+    // 積み上げるのは題字の間だけ。幕の裏では gate が返事を待って進むので、積むと幕が上がった後も何十秒も影や光を受け取れない
+    calmT = X.soft ? Math.max(X.newT, calmT) + calmMs : X.newT + Math.min(calmMs, 350);
   };
   Object.defineProperty(X, 'quiet', { get: () => calmT > 0 && performance.now() < calmT });
   Object.defineProperty(X, 'calm', {
@@ -303,7 +309,8 @@
       return;
     }
     while (fly < n) {
-      let p = asked.shift() || spare.shift();
+      let p = asked.shift();
+      if (!p && fly < 2 && !X.hold) p = spare.shift(); // 要る物が訳されている間は、横から割り込まない
       if (!p && all) p = programs.find(q => !q.h && pend(q));
       if (!p) return;
       if (p.h || !pend(p)) continue;
@@ -331,6 +338,7 @@
       this.bad = null; // 訳せなかった時の例外
       this.fresh = true;
       this.later = false;
+      this.idle = false; // 今は使わない変わり種。頼む列に載せず、手すきに訳す
     }
     get gl() {
       return X.gl;
@@ -595,6 +603,8 @@
   // ---- テクスチャ ----
   const FMT = gl => ({
     rgba8: [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE],
+    rgba4: [gl.RGBA4, gl.RGBA, gl.UNSIGNED_SHORT_4_4_4_4],
+    rgb565: [gl.RGB565, gl.RGB, gl.UNSIGNED_SHORT_5_6_5],
     srgb8: [gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE],
     rg8: [gl.RG8, gl.RG, gl.UNSIGNED_BYTE],
     r8: [gl.R8, gl.RED, gl.UNSIGNED_BYTE],
@@ -606,7 +616,7 @@
     d24: [gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT],
     d16: [gl.DEPTH_COMPONENT16, gl.DEPTH_COMPONENT, gl.UNSIGNED_SHORT],
   });
-  const BPP = { rgba8: 4, srgb8: 4, rg8: 2, r8: 1, rgb10a2: 4, rgba16f: 8, rgba16f_f: 8, r32f: 4, r11g11b10f: 4, d24: 4, d16: 2 };
+  const BPP = { rgba8: 4, rgba4: 2, rgb565: 2, srgb8: 4, rg8: 2, r8: 1, rgb10a2: 4, rgba16f: 8, rgba16f_f: 8, r32f: 4, r11g11b10f: 4, d24: 4, d16: 2 };
   // source: null(空) | TypedArray | canvas/image | {data} 。 opts {w,h,d,format,filter,wrap,mips,aniso,target:'2d'|'3d'|'array',compare}
   X.texture = (source, opts = {}) => {
     const gl = X.gl,
@@ -894,5 +904,12 @@
       p.h = p.bad = null;
       p.ready = false;
     }
+    // 使う描画先の形を、小さな物で先に確かめておく。遊んでいる間に初めて尋ねると、そこで 0.2 秒ほど止まる
+    const kinds = [{ format: 'rgba8' }, { format: null, depth: 'tex' }, { format: null, depth: 'tex16', compare: true }];
+    for (const format of X.caps.floatRT ? ['r11g11b10f', 'rgba16f'] : X.caps.half ? ['rgba16f'] : ['rgba8']) {
+      kinds.push({ format }, { format, depth: 'tex' }, { format, depth: true });
+      for (const samples of X.phone ? [2] : [2, 4]) if (samples <= X.caps.samples) kinds.push({ format, samples });
+    }
+    for (const k of kinds) X.target(4, 4, k).dispose();
   };
 })();

@@ -1094,17 +1094,21 @@ void main(){ vec3 c=vC.rgb; float a=1.; if(vC.a>.5){ vec4 t=texture(uLeaf,vT); f
       const w = CC * COLS;
       const h = CC * ROWS;
       if (!imp) {
+        const k = X.phone ? 1 : 0; // 電話では、遠い樹の凹凸の絵を半分の大きさで持つ(3MB 減る)
         imp = {
           a: X.texture(null, { w, h, format: 'rgba8', mips: true }),
-          n: X.texture(null, { w, h, format: 'rgba8', mips: true }),
+          n: X.texture(null, { w: w >> k, h: h >> k, format: 'rgba8', mips: true }),
           fb: gl.createFramebuffer(),
+          to: gl.createFramebuffer(),
         };
-        gl.bindFramebuffer(gl.FRAMEBUFFER, imp.fb);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, imp.a.h, 0);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, imp.n.h, 0);
-        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, imp.to);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, imp.n.h, 0);
       }
+      const full = X.texture(null, { w, h, format: 'rgba8' }); // 焼く間だけ
       gl.bindFramebuffer(gl.FRAMEBUFFER, imp.fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, imp.a.h, 0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, full.h, 0);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
       // 奥行きは焼く間だけ持つ
       const rb = gl.createRenderbuffer();
       gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
@@ -1153,7 +1157,14 @@ void main(){ vec3 c=vC.rgb; float a=1.; if(vC.a>.5){ vec4 t=texture(uLeaf,vT); f
         }
       });
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, null);
+      gl.readBuffer(gl.COLOR_ATTACHMENT1);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, imp.to);
+      gl.blitFramebuffer(0, 0, w, h, 0, 0, imp.n.w, imp.n.hgt, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, imp.fb);
+      gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, null, 0);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      full.dispose();
       gl.deleteRenderbuffer(rb);
       imp.a.mip();
       imp.n.mip();

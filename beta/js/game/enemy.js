@@ -33,6 +33,87 @@ G.Enemy = (() => {
     }
     return hit;
   };
+  // ---- 主の回り道 ----
+  // 主の体は大きく、上の手さぐりでは木立を抜けられない。足が止まったら、地図の上に道を引いて歩く。
+  // 道の無い所(水の向こうなど)にいる相手には、3秒たつごとに足もとを撃つ(hurl)。安全な場所から一方的には倒されない
+  const lineFree = (e, x1, y1, r) => { // 体の幅ごと、まっすぐ歩けるか
+    const d = G.U.dist(e.x, e.y, x1, y1) || 1, nx = -(y1 - e.y) / d * r, ny = (x1 - e.x) / d * r;
+    for (let s = 8; s < d; s += 10) for (let o = -1; o < 2; o++) if (G.world.solidAtPx(e.x + (x1 - e.x) * s / d + nx * o, e.y + (y1 - e.y) * s / d + ny * o, e)) return false;
+    return true;
+  };
+  const wayRound = (e, tx, ty) => {
+    const S = G.TILE, W = G.world, w = W.S.tw, h = W.S.th, at = (x, y) => y * w + x;
+    const open = (x, y) => x >= 0 && y >= 0 && x < w && y < h && !W.isSolidFor(W.tile(x, y), e) && W.tile(x, y) !== 'l';
+    const airy = (x, y) => { for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) if (!open(x + i, y + j)) return false; return true; };
+    const sx = Math.floor(e.x / S), sy = Math.floor(e.y / S);
+    // 広々した升は1歩、木のきわの升は3歩ぶんに数え、できるだけ木立の広い所を通る
+    const cost = new Float32Array(w * h).fill(1e9), from = new Int32Array(w * h).fill(-1), q = [[], [], [], []];
+    cost[at(sx, sy)] = 0; q[0].push([sx, sy]);
+    for (let c = 0, idle = 0; idle < 4; c++) {
+      const list = q[c % 4]; q[c % 4] = [];
+      idle = list.length ? 0 : idle + 1;
+      for (const [x, y] of list) {
+        if (cost[at(x, y)] !== c) continue;
+        const px = (x + 0.5) * S, py = (y + 0.5) * S;
+        if (G.U.dist(px, py, tx, ty) < 74 && lineFree({ x: px, y: py, kind: 'enemy', flying: e.flying }, tx, ty, 5)) {
+          const way = [];
+          for (let k = at(x, y); k >= 0 && k !== at(sx, sy); k = from[k]) way.unshift({ x: (k % w + 0.5) * S, y: (Math.floor(k / w) + 0.5) * S });
+          return way;
+        }
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx, ny = y + dy;
+          if (!open(nx, ny)) continue;
+          const n = c + (airy(nx, ny) ? 1 : 3);
+          if (n < cost[at(nx, ny)]) { cost[at(nx, ny)] = n; from[at(nx, ny)] = at(x, y); q[n % 4].push([nx, ny]); }
+        }
+      }
+    }
+    return null;
+  };
+  const trek = (e, t, spd, dt) => { // 道をたどって動いたら true
+    if (!(great(e) || big(e)) || e.flying) return false;
+    const now = G.world.animT, K = e.trek && now >= e.trek.at && now - e.trek.at < 1.2 ? e.trek : (e.trek = { at: now, x: e.x, y: e.y, held: 0, way: null, i: 0, tx: 0, ty: 0 });
+    if (now - K.at > 0.4) { // 足が止まっていないか
+      const slow = G.U.dist(e.x, e.y, K.x, K.y) < spd * (now - K.at) * 0.35;
+      K.at = now; K.x = e.x; K.y = e.y;
+      if (slow || (K.way && G.U.dist(K.tx, K.ty, t.x, t.y) > 60)) { K.way = wayRound(e, t.x, t.y); K.i = 0; K.tx = t.x; K.ty = t.y; }
+      K.held = slow ? K.held + 0.4 : 0;
+      if (K.held > 2.7) { K.held = -0.4; hurl(e, t); }
+      if (K.way && !slow && lineFree(e, t.x, t.y, e.r)) K.way = null;
+    }
+    while (K.way && K.way[K.i] && G.U.dist(e.x, e.y, K.way[K.i].x, K.way[K.i].y) < 12) K.i++;
+    const g = K.way && K.way[K.i];
+    if (!g) { K.way = null; return false; }
+    e.trekT = now; // 狭い所へ入った。しばらくは、木から離れようとして押し戻されない(boss.js の roomy)
+    e.facing = G.U.angTo(e.x, e.y, g.x, g.y);
+    G.world.moveEntity(e, Math.cos(e.facing) * spd * dt, Math.sin(e.facing) * spd * dt);
+    return true;
+  };
+  // 届かない相手の足もとを撃つ。吠えてから、印の中で爆ぜる
+  const hurl = (e, t) => {
+    const x = t.x, y = t.y, WAIT = 1.2, R = 50;
+    if (G.Boss) G.Boss.roar(e, 0.7);
+    G.audio.sfx('roar');
+    G.world.add({
+      kind: 'fx', x, y, t: 0, dead: false, threat: true, area: 'slam', wait: WAIT, rad: R,
+      update(dt) {
+        if (e.dead || (e.downT > 0 && !this.hit)) { this.dead = true; return; }
+        this.t += dt;
+        if (this.t >= WAIT && !this.hit) {
+          this.hit = true;
+          G.fx.shake(6); G.fx.burst(x, y, e.def.color || '#9aa3b2', 16, 150); G.audio.sfx('thunder');
+          const p = G.player;
+          if (!p.dead && G.U.dist(x, y, p.x, p.y) < R) G.Combat.hitPlayer(e.atk, { from: e.def.name, label: e.def.ai === 'boss_snake' ? '毒の吐きつけ' : '地を裂く一撃', aoe: true });
+          if (e.def.ai === 'boss_snake') spawnPoisonPool(x, y, e.atk * 0.25);
+        }
+        if (this.t > WAIT + 0.25) this.dead = true;
+      },
+      draw(ctx, cam) {
+        ctx.strokeStyle = `rgba(255,140,110,${0.5 + this.t * 0.4})`; ctx.lineWidth = 3;
+        for (const r of [R, R * Math.min(1, this.t / WAIT)]) { ctx.beginPath(); ctx.arc(x - cam.x, y - cam.y, r, 0, 7); ctx.stroke(); }
+      },
+    });
+  };
   // 手を出すまで戦わない相手(月兎・調停者)。仲間モンスターや救援フレンドは勝手に襲わない
   const peaceful = e => (e.def.ai === 'rabbit_unique' || e.def.ai === 'dragon') && !e.hostile;
   const effSpeed = e => e.speed * (e.slowT > 0 ? 0.5 : 1) * (e.enrage ? 1.4 : 1) * (e.weak ? 0.8 : 1); // 残りわずかの主は足取りが重い
@@ -97,7 +178,7 @@ G.Enemy = (() => {
         const d = G.U.dist(e.x, e.y, t.x, t.y);
         const range = opt.lungeRange || 60;
         const wait = e.graceT > 0 || e.restT > 0; // 主は一手ごとに間を置く(boss.js)
-        if (d > range) seek(e, t.x, t.y, effSpeed(e), dt);
+        if (d > range) { if (!trek(e, t, effSpeed(e), dt)) seek(e, t.x, t.y, effSpeed(e), dt); }
         else if (!opt.noLunge && !wait && (!e.pack || packMayAttack(e)) && tellGap(e)) startLunge(e, opt.windup);
         else if (wait && great(e)) { // 間合いを保って、にらみながら回りこむ
           const a = G.U.angTo(t.x, t.y, e.x, e.y) + (e.strafeDir || 1) * 0.5;
@@ -133,7 +214,7 @@ G.Enemy = (() => {
         // 主は狙った所で踏みとどまる(通り抜けて背後へ消えない)
         const go = boss ? (e.lungeHit ? 0 : Math.min(spd * dt, Math.max(0, e.lungeGo))) : spd * dt;
         if (boss) e.lungeGo -= go;
-        if (go > 0) G.world.moveEntity(e, Math.cos(e.lungeDir) * go, Math.sin(e.lungeDir) * go);
+        if (go > 0 && G.world.moveEntity(e, Math.cos(e.lungeDir) * go, Math.sin(e.lungeDir) * go)) e.balkOn = true;
         if (!e.lungeHit && !p.dead && d < (boss ? G.Boss.touch(e) : e.r + p.r + 8 + nose)) {
           e.lungeHit = true;
           const hit = G.Combat.hitPlayer(e.atk * (opt.lungeMult || 1), { from: e.def.name, status: opt.status, by: e });
@@ -150,6 +231,9 @@ G.Enemy = (() => {
             startLunge(e, opt.comboWindup || 0.34);
             break;
           }
+          // 主の飛びかかりが、木や岩に二度つづけて阻まれた: その陰にいる相手の足もとを撃つ
+          if (great(e)) { e.balk = e.balkOn && !e.lungeHit ? (e.balk || 0) + 1 : 0; if (e.balk > 1) { e.balk = 0; hurl(e, t); } }
+          e.balkOn = false;
           e.combo = 0;
           e.state = 'recover'; e.stateT = (opt.recover || 0.55) * (e.weak ? 1.3 : 1);
           if (great(e)) e.restT = e.stateT + (opt.rest || 0) * (e.enrage ? 0.6 : 1); // 間を数えるのは主だけ(boss.js の tend)。ふつうの敵に渡すと、二度と手を出さなくなる
@@ -477,10 +561,15 @@ G.Enemy = (() => {
       e.stepCd = (e.stepCd || 0) - dt;
       if (e.stepCd <= 0 && G.U.dist(e.x, e.y, p.x, p.y) > 130) {
         e.stepCd = 2.2;
-        const a = G.U.angTo(e.x, e.y, p.x, p.y);
-        G.fx.burst(e.x, e.y, '#5a4a7a', 10, 90);
-        e.x += Math.cos(a) * 90; e.y += Math.sin(a) * 90;
-        G.fx.burst(e.x, e.y, '#5a4a7a', 10, 90);
+        // 影のように跳ぶ。降りる所は、体がおさまる地面だけ(崖や木の中へ入ると出られなくなる)
+        const a = G.U.angTo(e.x, e.y, p.x, p.y), roomAt = (x, y) => [-1, 1].every(i => [-1, 1].every(j => !G.world.solidAtPx(x + i * e.r, y + j * e.r, e)));
+        const go = [90, 120, 60, 40].find(l => roomAt(e.x + Math.cos(a) * l, e.y + Math.sin(a) * l));
+        if (go) {
+          G.fx.burst(e.x, e.y, '#5a4a7a', 10, 90);
+          e.x += Math.cos(a) * go; e.y += Math.sin(a) * go;
+          e.trek = null;
+          G.fx.burst(e.x, e.y, '#5a4a7a', 10, 90);
+        }
       }
       chaseAndLunge(e, dt, { lungeRange: 95, lungeSpd: 5.2, windup: 0.55, combo: e.def.shadow ? 2 : 3, comboWindup: 0.4, recover: 1.0, rest: 0.7, prowl: 0.7, lungeMult: 1.15 });
     },

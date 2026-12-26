@@ -87,7 +87,8 @@ void main(){
   outColor=vec4(c,1.);
 }`;
   const post = (X.post = {
-    init() {
+    // msaa: この端末で使うほうの仕上げ。もう一方は手すきに訳す(段が変わった時に引っかからない)
+    init(msaa = true) {
       const d = {};
       fmt = X.caps.floatRT ? 'r11g11b10f' : X.caps.half ? 'rgba16f' : 'rgba8';
       W = H = 0;
@@ -97,8 +98,10 @@ void main(){
       pUp = X.program('bloom-up', X.fsVS, FS_UP);
       pShaft = X.program('shaft', X.fsVS, FS_SHAFT, { SHADOW_TAPS: 4 });
       pBlur = X.program('shaft-blur', X.fsVS, FS_BLUR);
-      this.comp(true); // 両方を登録しておく(手すきに訳される。段が変わった時に引っかからない)
-      this.comp(false);
+      this.comp(!msaa);
+      pComp.idle = true;
+      this.comp(msaa);
+      pComp.idle = false;
     },
     comp(msaa) {
       const d = {};

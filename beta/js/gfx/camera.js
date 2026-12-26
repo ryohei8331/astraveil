@@ -282,7 +282,8 @@
   const shot = () => ({ who: null, k: 0, t: 0, eye: v3.create(), aim: v3.create(), fov: 0.7 });
   const dlg = shot();
   // 主人公の肩越し(back m 後ろ、wide m 横)で、相手の aimY の高さを見る。空いている側の肩を選ぶ
-  const shoulder = (S, p, x1, y1, z1, back, wide, high) => {
+  // side: 見せたい側(+1 相手の左手側 / -1 右手側)。0 なら今のカメラに近い側
+  const shoulder = (S, p, x1, y1, z1, back, wide, high, side = 0) => {
     const W = X.world;
     const x0 = p.x / 20;
     const z0 = p.y / 20;
@@ -293,7 +294,7 @@
     dx /= d;
     dz /= d;
     // 左右どちらの肩が空いているか。今のカメラに近い側を先に試す
-    const near = Math.sign((C.pos[0] - x0) * -dz + (C.pos[2] - z0) * dx) || 1;
+    const near = side || Math.sign((C.pos[0] - x0) * -dz + (C.pos[2] - z0) * dx) || 1;
     let best = -1;
     for (let i = 0; i < 6; i++) {
       const s = i < 3 ? near : -near;
@@ -303,26 +304,47 @@
       const ey = Math.max(y0 + high, W.anyHeight(ex, ez) + 0.5);
       let ok = true;
       for (let t = 0; t <= 1 && ok; t += 0.125) if (blockAt(ex + (x1 - ex) * t * 0.8, ey + (y1 - ey) * t * 0.8, ez + (z1 - ez) * t * 0.8)) ok = false;
-      const sc = (ok ? 2 : 0) + f + (s === near ? 0.1 : 0);
+      const sc = (ok ? 2 : 0) + f + (s === near ? (side ? 0.6 : 0.1) : 0);
       if (sc <= best) continue;
       best = sc;
       v3.set(S.eye, ex, ey, ez);
     }
     return best >= 2;
   };
+  // 相手の顔の場所。腰の曲がった人・背の低い人もいるので、頭の骨から取る。turn: これから主人公へ向き直る分を見こむ
+  const faceP = v3.create();
+  const faceOf = (r, p) => {
+    const I = r.I;
+    const M = I.model;
+    const b = M && M.id ? M.id.head : undefined;
+    if (b === undefined || !I.wp || !M.id.eyeL) return v3.set(faceP, r.x, r.y + r.height * 0.9, r.z);
+    const x = I.wp[b * 3] - r.x;
+    const z = I.wp[b * 3 + 2] - r.z;
+    const lean = Math.min(0.5, Math.hypot(x, z));
+    const dx = p.x / 20 - r.x;
+    const dz = p.y / 20 - r.z;
+    const l = Math.hypot(dx, dz) || 1;
+    return v3.set(faceP, r.x + (dx / l) * lean, I.wp[b * 3 + 1] + 0.07 * (I.scale || 1), r.z + (dz / l) * lean);
+  };
   const setTalk = (r, p) => {
     const portrait = C.aspect < 1;
-    const head = r.y + r.height * 0.9;
-    const x0 = p.x / 20;
-    const z0 = p.y / 20;
-    const gap = Math.hypot(r.x - x0, r.z - z0);
-    // 相手の胸から上を大きく。主人公は横へ外し、横長の画面でだけ肩が端に入る
-    shoulder(dlg, p, r.x, head, r.z, clamp(1.75 - gap, -0.35, 0.75), portrait ? 1.0 : 1.12, 1.5);
+    const h = faceOf(r, p);
+    const gap = Math.hypot(h[0] - p.x / 20, h[2] - p.y / 20);
+    // 相手の胸から上を大きく。主人公は横へ外し、横長の画面でだけ肩が端に入る。杖やほうきを持つ手の側からは撮らない
+    shoulder(dlg, p, h[0], h[1], h[2], clamp(1.72 - gap, -0.35, 0.75), portrait ? 1.0 : 1.12, 1.5, r.s && r.s.hand === 'R' ? 1 : r.s && r.s.hand === 'L' ? -1 : 0);
     dlg.fov = portrait ? 0.7 : 0.6;
-    const D = Math.hypot(dlg.eye[0] - r.x, dlg.eye[2] - r.z);
-    // 下は会話の枠が隠すので、顔を画面の上から3割(横長は4割)の高さに置く
-    v3.set(dlg.aim, r.x, head - D * Math.tan(dlg.fov / 2) * (portrait ? 0.36 : 0.26), r.z);
-    dlg.ay = dlg.aim[1];
+    aimTalk(h, 1);
+  };
+  // 下は会話の枠が隠すので、顔を画面の上から3割(横長は4割)の高さに置く。体が動いても顔が外れないよう、ゆっくり追う
+  const aimTalk = (h, k) => {
+    const portrait = C.aspect < 1;
+    const D = Math.hypot(dlg.eye[0] - h[0], dlg.eye[2] - h[2]);
+    // 段の上に立つ人を見上げる時も同じ高さに来るよう、角度で測る
+    const y = dlg.eye[1] + D * Math.tan(Math.atan((h[1] - dlg.eye[1]) / D) - Math.atan(Math.tan(dlg.fov / 2) * (portrait ? 0.33 : 0.24)));
+    dlg.aim[0] += (h[0] - dlg.aim[0]) * k;
+    dlg.aim[2] += (h[2] - dlg.aim[2]) * k;
+    dlg.ay = k < 1 ? dlg.ay + (y - dlg.ay) * k : y;
+    dlg.aim[1] = dlg.ay;
   };
   // 立て札・掲示板・墓を読む時: 主人公の肩ごしに、読んでいる物を正面に入れる
   const READ = { sign: 1.15, board: 1.5, grave: 0.8 };
@@ -371,10 +393,14 @@
   const talk = (dt, p, fov) => {
     const who = X.actors && X.actors.talkWith;
     const r = who && X.actors.get(who);
-    if (r && dlg.who !== who) {
+    // 別の人が話し出したら、その人の構図へ切り替える
+    // 同じ人でも、主人公の立つ所が変わっていれば撮り直す(前の会話の場所から撮ると、背中や他人が映る)
+    if (r && (dlg.who !== who || Math.hypot(p.x / 20 - dlg.px, p.y / 20 - dlg.pz) > 0.6)) {
       dlg.who = who;
+      dlg.px = p.x / 20;
+      dlg.pz = p.y / 20;
       setTalk(r, p);
-    }
+    } else if (r) aimTalk(faceOf(r, p), 1 - Math.exp(-1.6 * dt));
     const on = !r && G.dialog && G.dialog.active && G.game.mode === 'dialog';
     if (!on) readK = false;
     else if (!readK) {
@@ -671,7 +697,7 @@
           best = e;
         }
       }
-    const aimed = p.aim && !p.aim.dead && !p.aim.burrowed && p.playT - (p.aimAt || -9) < 2 && Math.hypot(p.aim.x - p.x, p.aim.y - p.y) < FOE_R ? p.aim : null;
+    const aimed = p.aim && !p.aim.dead && !p.aim.burrowed && p.playT - (p.aimAt || -9) < 2 && Math.hypot(p.aim.x - p.x, p.aim.y - p.y) < FOE_R * 1.2 ? p.aim : null;
     if (aimed) best = aimed;
     if (foe && (foe.dead || foe.burrowed || !best || Math.hypot(foe.x - p.x, foe.y - p.y) > FOE_R * 1.2)) {
       foe = null;
@@ -686,11 +712,26 @@
     return foe;
   };
 
+  // 主を映すのは、主と戦っている間だけ。ほかの相手へ斬りかかっている間は、その相手を映す(主も近ければ pack として入る)。
+  // 主の触手・分身・機馬は主のうち。何度も出会う小さな主(頭目など)は、近くへ来るまで追わない
+  let otherT = 0; // 主のほかの相手と戦っている残り秒
+  let onBoss = false;
+  Object.defineProperty(C, 'onBoss', { get: () => onBoss });
+  C.framesBoss = (dt, p, boss, seen) => {
+    const kin = e => e === boss || e.master === boss || e.rider === boss;
+    otherT = boss && seen && seen === p.aim && !kin(seen) ? 1.6 : Math.max(0, otherT - dt);
+    if (!boss || boss.dead || p.dead) return (onBoss = false);
+    const spec = G.Boss && G.Boss.spec(boss);
+    const d = Math.hypot(boss.x - p.x, boss.y - p.y);
+    const mine = !!seen && kin(seen);
+    return (onBoss = d < 500 && (mine || (otherT <= 0 && d < (spec && spec.lite ? (onBoss ? 300 : 250) : 500))));
+  };
+
   // ======== 主人公の足もとから相手の頭までを収める距離と向き ========
   // 角度は下向きが正。上は体力の帯、下はボタンに隠れるので、その分だけ内側で考える
   const FIT = { d: 6, look: 0.3 };
   let fitH = 2; // 収めたい高さ(なめらかに追う)
-  const fit = (D, H, pitch, th, base, most, half, portrait) => {
+  const fit = (D, H, pitch, th, base, most, half, portrait, wide = 0) => { // wide: 横に収めたい幅の半分(m)
     const top = half * (portrait ? 0.6 : 0.66);
     const low = half * (portrait ? 0.46 : 0.64);
     const cp = Math.cos(pitch);
@@ -702,7 +743,7 @@
       const yc = th + d * sn;
       a = Math.atan2(yc - H, d * cp + D);
       b = Math.atan2(yc, d * cp);
-      if (b - a <= top + low) break;
+      if (b - a <= top + low && d + D >= wide / (Math.tan(half) * C.aspect * 0.9)) break;
     }
     FIT.d = d;
     // 足もとが切れないことを優先し、残りで頭を入れる
@@ -761,9 +802,9 @@
 
     // --- いまの状況 ---
     const boss = G.world.bossActive;
-    const bossOn = !!(boss && !boss.dead && !p.dead && Math.hypot(boss.x - p.x, boss.y - p.y) < 500);
     fightT -= dt;
     const seen = watchFoe(dt, p);
+    const bossOn = C.framesBoss(dt, p, boss, seen);
     if (seen) fightT = 1.4;
     alertT -= dt;
     if (alertT <= 0) alertR = 0;
@@ -931,7 +972,11 @@
       if (r && X.actors.headOf(r, headP)) tall = clamp(Math.max(tall * 0.85, headP[1] - ty + 0.55), 1, 7.5);
       fitH = first ? tall : fitH + (tall - fitH) * Math.min(1, dt * (tall > fitH ? 4 : 1.2));
       const H = fitH;
-      fit(D, H, pitch0, th, clamp(d1, 6.2, 10), portrait ? 11 : 10.6, vf / 2, portrait);
+      // 縦の画面で山のような主と向き合う時は、体の幅まで入るように、もう一段引く
+      const q = portrait && G.Boss && G.Boss.spec(boss);
+      const girth = q && q.core > 60 ? q.core / 20 + 1.2 : 0;
+      const e = wrap(Math.atan2(boss.y - p.y, boss.x - p.x) - C.yaw);
+      fit(D * (girth ? Math.max(0, Math.cos(e)) : 1), H, pitch0, th, clamp(d1, 6.2, 10), girth ? 12.8 : portrait ? 11 : 10.6, vf / 2, portrait, girth && girth + D * Math.min(1, Math.abs(Math.sin(e))) * 0.7);
       d1 = FIT.d;
       look1 = FIT.look;
     }
@@ -962,7 +1007,8 @@
     const ox = fx + gx * lag1 - px;
     const oz = fz + gz * lag1 - pz;
     const lat = oz * cy - ox * sy;
-    const most1 = dist * (portrait ? 0.165 : 0.3);
+    // 縦持ちの右下にはボタンが並ぶ。右へかわした主人公が、その下へ潜りこまないように止める
+    const most1 = dist * (portrait ? (lat < 0 ? 0.085 : 0.165) : 0.3);
     const over1 = Math.abs(lat) > most1 ? lat - Math.sign(lat) * most1 : 0;
     v3.set(C.target, px + ox + sy * over1, ty + th, pz + oz - cy * over1);
     // 背後に壁: まず寄る。least より寄ると体と敵が画面に収まらないので、そこからは浅く持ち上げ、

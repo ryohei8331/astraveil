@@ -172,5 +172,7 @@ G.dialog = (() => {
     }
     ctx.restore();
   };
-  return { open, openChoice, after, advance, update, draw, pointer, handleTap, get speaker() { return cur ? cur.speaker : ''; }, get full() { return !cur || typed(); }, get choosing() { return choosing(); }, get choiceRects() { return choiceRects; }, get active() { return !!cur; } };
+  return { open, openChoice, after, advance, update, draw, pointer, handleTap, get speaker() { return cur ? cur.speaker : ''; }, get full() { return !cur || typed(); },
+    // いま送っている文字(句読点で息をついている間と、出し終えたあとは空)。口の動きに使う
+    get saying() { return !cur || typed() || cur.hold > 0 ? '' : cur.lines[cur.idx][Math.floor(cur.charT)] || ''; }, get choosing() { return choosing(); }, get choiceRects() { return choiceRects; }, get active() { return !!cur; } };
 })();

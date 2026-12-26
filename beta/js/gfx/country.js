@@ -211,7 +211,7 @@ void main(){
       gen = X.gen;
       const o = { w: TW, h: TH, format: 'rgba8' };
       texN = X.texture(null, { ...o, wrap: 'repeat', wrapT: 'clamp', mips: true });
-      texM = X.texture(null, { ...o, wrap: 'repeat', wrapT: 'clamp', mips: true });
+      texM = X.texture(null, { ...o, format: 'rgb565', wrap: 'repeat', wrapT: 'clamp', mips: true }); // 森・道・湖の濃さだけなので、2バイトで足りる(3MB 減る)
       fbo = [gl.createFramebuffer(), gl.createFramebuffer()];
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[1]);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texN.h, 0);
@@ -252,6 +252,7 @@ void main(){
       gl.depthMask(true);
     };
     // 高さの下書きは焼く間だけ持つ(4MB)
+    if (texA) texA.dispose(); // 題字の景色を作る途中で始めると、前の下書きが残っている
     texA = X.texture(null, { w: TW, h: TH, format: 'rgba8', filter: 'nearest' });
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[0]);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texA.h, 0);

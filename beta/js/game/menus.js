@@ -359,7 +359,10 @@ G.menus = (() => {
     K.turnHint(ctx, P.x + bodyW / 2, y0 + bodyH - 6);
     const ix = P.x + bodyW + 12, iw = P.bw - bodyW - 12, cw = iw;
     let y = y0 + 24;
-    text(ctx, p.name, ix, y, { size: 22, weight: 'bold', face: 'mincho', spacing: 1, max: cw - 64, shadow: 0.8 });
+    const room = cw - 64; // 長い名前は、入りきるまで字を小さくする
+    let ns = 22;
+    while (ns > 11 && T.spaced(ctx, p.name, T.font(ns, 'bold', 'mincho'), 1) > room) ns--;
+    text(ctx, p.name, ix, y, { size: ns, weight: 'bold', face: 'mincho', spacing: 1, max: room + 1, shadow: 0.8 });
     text(ctx, `Lv.${p.level}`, ix + cw, y, { size: 17, weight: 'bold', color: C.gold, align: 'right', shadow: 0.8 });
     y += 20;
     text(ctx, `『${So.titleName()}』`, ix - 4, y, { size: 13, color: C.gold, max: cw, shadow: 0.8 });

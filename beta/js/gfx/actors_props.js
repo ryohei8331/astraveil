@@ -1397,7 +1397,7 @@
         lab.pri = 72;
       } else if (p.type === 'portal') {
         const g = G.Guide.gate(p);
-        if (!g.open && duel) continue; // 閉じた門の但し書きは出さない
+        if (duel && (!g.open || Math.hypot(e.x - G.player.x, e.y - G.player.y) > 110)) continue; // 主と戦う間は、門の名は目の前まで来た時だけ(閉じた門は出さない)
         lab.text = g.text;
         lab.color = g.open ? '#a8f4e2' : '#f0cfa0';
         lab.icon = g.open ? 'portal' : 'lock';

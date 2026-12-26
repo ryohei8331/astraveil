@@ -37,7 +37,16 @@ G.save = (() => {
     }
     return usable;
   };
-  const parse = raw => { try { const d = JSON.parse(raw); return d && d.player ? d : null; } catch (e) { return null; } };
+  // 名前を決めずに始めた人の名。会話では「開拓者○○さん」と呼ばれるので、肩書きの入っていた昔の名は短い名に読み替える
+  const NAMELESS = 'ナナシ', OLD_NAMELESS = 'ナナシの開拓者';
+  const parse = raw => {
+    try {
+      const d = JSON.parse(raw);
+      if (!d || !d.player) return null;
+      if (d.player.name === OLD_NAMELESS) d.player.name = NAMELESS;
+      return d;
+    } catch (e) { return null; }
+  };
   const read = k => parse(store.get(k));
   const tell = text => G.dialog.open('セーブデータ', [text]);
   // 昔の記録には数値の時刻がないので、日付の文字を読み取って補う(文字のまま比べると 9日 が 24日 より新しくなる)
@@ -305,7 +314,7 @@ G.save = (() => {
   };
 
   return {
-    peek, askElsewhere, goHome, get elsewhere() { return elsewhere; },
+    NAMELESS, peek, askElsewhere, goHome, get elsewhere() { return elsewhere; },
     save, load, askSave, askLoad, rescue, available, meta, roster, newCharKey, setActive, removeChar, activeKeyOf, exportJson, importJson,
   };
 })();

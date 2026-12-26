@@ -2,8 +2,8 @@
 // ASTRAVEIL フル3D: 空。雲は体積をレイマーチして全天パノラマへ少しずつ焼き(毎フレーム細い帯だけ)、
 // 表示は安い1枚の参照で済ませる。水面の映り込みも同じパノラマを読む。
 (() => {
-  const X = G.gfx,
-    PW = 2560,
+  const X = G.gfx;
+  let PW = 2560, // 絵の大きさと、1コマに焼く帯の幅(256コマで一周)
     PH = 352,
     STRIP = 10;
   let fb = null,
@@ -138,7 +138,8 @@ void main(){
     float ci=smoothstep(.50,.80,s*.72+s2*.34)*smoothstep(.03,.30,d.y)*.42*uSky.w; c=mix(c,mix(uSkyMid.rgb,uHorizon.rgb,.55)*1.12+(uKeyCol.rgb*.10+uGlow.rgb*.22*pow(max(sd,0.),3.)),ci); }
   // 雲。読み出し時に細かいノイズで縁を荒らし、低解像度を隠す
   if(uSky.w>.01&&d.y>-.01){
-    vec2 uv=skyUV(d), k=vec2(atan(d.z,d.x),d.y); vec2 j=vec2(textureLod(uNoise,k*2.4,0.).g,textureLod(uNoise,k*2.4+.5,0.).g)-.5, j2=vec2(textureLod(uNoise,k*7.,0.).g,textureLod(uNoise,k*7.+.5,0.).g)-.5;
+    vec2 uv=skyUV(d), k=vec2(uv.x,d.y*.15915494); // 一周で 15回・44回とちょうど繰り返し、真西で継ぎ目を作らない
+    vec2 j=vec2(textureLod(uNoise,k*15.,0.).g,textureLod(uNoise,k*15.+.5,0.).g)-.5, j2=vec2(textureLod(uNoise,k*44.,0.).g,textureLod(uNoise,k*44.+.5,0.).g)-.5;
     vec2 am=j*.020+j2*.0075; uv+=am*vec2(.159,.5/max(uv.y,.12))*smoothstep(.02,.12,uv.y); uv.y=max(uv.y,.0015);
     vec4 cl=mix(textureLod(uSkyPrev,uv,0.),textureLod(uSkyMap,uv,0.),uSky.x);
     float a=smoothstep(.04,.80,cl.a); a=mix(cl.a,a,.7);
@@ -175,6 +176,8 @@ out vec3 vD; void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1., gl_VertexID==2?3.:-
     init() {
       const gl = X.gl;
       fb = gl.createFramebuffer();
+      // 3枚持つので、電話では一回り小さくする(3MB 減る)。縁は表示の時に細かく荒らすので、粗さは見えない
+      [PW, PH, STRIP] = X.phone ? [2048, 320, 8] : [2560, 352, 10];
       tex = [0, 1, 2].map(() => X.texture(null, { w: PW, h: PH, format: 'rgba8', wrap: 'repeat', wrapT: 'clamp' }));
       progC = X.program('cloud-pano', X.fsVS, FS_CLOUD);
       progS = X.program('sky', VS_SKY, FS_SKY);
@@ -230,7 +233,7 @@ out vec3 vD; void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1., gl_VertexID==2?3.:-
       } else {
         const nx = (cur + 1) % 3;
         drawStrip(nx, col, STRIP);
-        col += STRIP;
+        if (!X.skip) col += STRIP; // 描けなかった帯は、次のコマでもう一度
         fade = Math.min(1, fade + dt / (PW / STRIP / 60));
         if (col >= PW) {
           cur = nx;

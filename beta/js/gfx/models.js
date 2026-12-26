@@ -277,6 +277,37 @@
       o[i + 1] = lin((h >> 8) & 255);
       o[i + 2] = lin(h & 255);
     };
+  // 顔のある人(肌が1番の色で、目とまぶたの骨を持つ体)。肌と瞳の光・表情は、面の形ではなく骨の位置を頼りに置く
+  function faceOf(M) {
+    const { eyeL: l, eyeR: r, lidL, head: h } = M.id;
+    if (M.slots.skin !== 1 || M.slots.eyes !== 8 || l === undefined || r === undefined || lidL === undefined || h === undefined) return null;
+    const R = M.rest;
+    return {
+      head: h,
+      at: [(R[l * 3] + R[r * 3]) / 2, R[l * 3 + 1], R[l * 3 + 2]], // 両目の真ん中
+      half: (R[l * 3] - R[r * 3]) / 2, // 目の間の半分(m)。これを 31.5 とみなした目盛り(新しい顔の約1mm)で、口や耳の場所を決める
+      iris: M.meta.irisR || 0, // 瞳の半径(その目盛り)。0 なら頂点から測る
+    };
+  }
+  // 瞳の半径を、つやのいちばん強い頂点(8番の色)から測る
+  function measureIris(M) {
+    const F = M.face;
+    if (!F || F.iris || !M.parts.length) return;
+    let m = 0;
+    for (const p of M.parts) {
+      const B = p.vbuf;
+      if (!B) continue;
+      const S = new Int16Array(B.buffer, B.byteOffset, B.length >> 1);
+      const k = p.scale / 32767;
+      for (let i = 0; i < B.length; i += 32) {
+        if (B[i + 15] !== 8 || B[i + 16] < 229 || B[i + 17] > 25) continue;
+        const h = i >> 1;
+        m = Math.max(m, Math.hypot(Math.abs(S[h] * k + p.center[0] - F.at[0]) - F.half, S[h + 1] * k + p.center[1] - F.at[1]));
+      }
+    }
+    F.iris = m ? clamp1((m / F.half) * 31.5, 4, 13) : 6;
+  }
+  const clamp1 = (v, a, b) => (v < a ? a : v > b ? b : v);
   // 骨・配色などの見出しだけを作る(軽い)。形は cpuSteps で展開する
   function head(name) {
     if (cache[name]) return cache[name];
@@ -313,6 +344,7 @@
       }
     });
     (src.palette || []).forEach((h, i) => hexLin(h, M.pal, i * 4));
+    M.face = faceOf(M);
     for (const p of src.parts) {
       M.parts.push({
         name: p.name,
@@ -562,6 +594,8 @@
   // #version・精度・出力変数 outColor は program() が前に付ける。uViewProj / uShadowVP / uCamPos は frame チャンクの値
   // uFx: [0] 色を塗りつぶす(rgb,強さ) [1] x=残す割合 y=カメラ近くの透かし(1) と主人公を隠す時の透かし(2) z=暗がりでの持ち上げ
   //      [2] 地の色への色かけ [3] 縁の光(rgb, 全体に足す割合)
+  //      顔のある人だけ: [4] 頭の骨の番号, ほほえみ, 眉の上がり, 口の形(+横に引く -すぼめる)
+  //      [5] 両目の真ん中(基準の姿勢, m)と目の間の半分。0 なら顔なし [6] 話し相手に添える光の色, 瞳の半径 [7] その光の場所と届く距離(m)
   const VS_COMMON = `
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec4 aNrm;
@@ -583,25 +617,103 @@ void skinM(){
 }
 vec3 atM(vec3 p){ vec4 v = vec4(p,1.); return vec3(dot(mX,v),dot(mY,v),dot(mZ,v)); }
 vec3 dirM(vec3 n){ return vec3(dot(mX.xyz,n),dot(mY.xyz,n),dot(mZ.xyz,n)); }`;
+  // いちばん強く当たっている光の向き(瞳の光の点に使う)
+  const LIGHT_FROM = `
+vec3 lightFrom(vec3 P, vec3 F){ // F: 顔の正面
+  vec3 o = uKeyDir.xyz*min(1.,dot(uKeyCol.rgb,vec3(.33)))*smoothstep(-.3,.4,dot(uKeyDir.xyz,F)) + vec3(0.,.35,0.)+F*.25;
+  if(uFx[7].w>0.) o += normalize(uFx[7].xyz-P)*.8;
+  return normalize(o);
+}`;
   const VS = `
 #include <frame>
 ${VS_COMMON}
-out vec3 vPos; out vec3 vNrm; out vec2 vUv; out vec4 vTint; out vec4 vMat; out float vAo; out float vTr;
+${LIGHT_FROM}
+out vec4 vF; // 肌: x 耳の薄さ y 眉のある帯 / 目: xy 瞳の真ん中からのずれ z 光と反対の側 w 目の高さ(頭の向きで) 単位は head.js の目盛り(約1mm)
+out vec2 vG; // 目: 光の点の場所
+// 表情: 口の端・ほお・下まぶた・眉を、目からの位置だけを頼りに少し動かす
+vec3 express(vec3 p, float k){
+  vec4 e = uFx[4]; vec3 q = (p-uFx[5].xyz)*k; float a = abs(q.x), f = smoothstep(-34.,-4.,q.z); if(f<=0.) return p;
+  float c = exp(-((a-24.)*(a-24.)+(q.y+63.)*(q.y+63.))/170.), b = exp(-(a-42.)*(a-42.)/300.-(q.y+32.)*(q.y+32.)/220.),
+    u = exp(-(a-31.5)*(a-31.5)/230.-(q.y+9.)*(q.y+9.)/20.), w = exp(-(a-31.)*(a-31.)/620.-(q.y-22.)*(q.y-22.)/90.), l = exp(-a*a/420.-(q.y+63.)*(q.y+63.)/150.);
+  vec3 d = vec3(2.0*c*e.y+(e.w>0.?1.6:2.2)*c*e.w, (3.2*c+2.0*b+1.4*u)*e.y+2.4*w*e.z, 1.3*b*e.y-.8*c*e.y+1.3*l*max(-e.w,0.));
+  d.x *= q.x<0.?-1.:1.; return p+d*f/k;
+}
+out vec3 vPos; out vec3 vNrm; out vec2 vUv; out vec4 vTint; out vec4 vMat; out float vAo; out float vTr; out vec4 vHair; // vHair: 髪の帯の流れの向き(w=1 が帯。tools/kit/strips.js)
 uniform float uLift; // 遠い形では、崩れたまぶたの肌が瞳をふさぐので、瞳だけ少し手前に描く(m)
 uniform float uTexOn; // 1=色と凹凸の絵を持つ体 0=頂点の色だけの体
 void main(){
   skinM();
   vec3 p = aPos*uBound.w+uBound.xyz;
+  int s = int(aCol.a*255.+.5); bool strip = s>15; s &= 15;
+  bool ball = !strip&&uFx[5].w>0.&&aMat.x>.7&&aMat.y<.1&&s!=1; float mm = 31.5/max(uFx[5].w,1e-4);
+  if(ball) p.z -= min(uFx[1].w*1.6,1.)*5.5/mm; // 閉じたまぶたから、目の玉のふくらみが突き出ないように引っ込める
+  if(uFx[5].w>0.&&!ball&&dot(abs(uFx[4].yzw),vec3(1.))>.004) p = express(p,mm);
   vPos = atM(p);
   vNrm = dirM(aNrm.xyz);
-  int s = int(aCol.a*255.+.5);
-  vTr = s==1?.35:s==7?.25:s==2?.15:0.; // 光の透け方。1:肌 7:布 2:髪
+  vHair = strip ? vec4(dirM(aCol.rgb*2.-1.),1.) : vec4(0.);
+  vTr = strip?0.:s==1?.35:s==7?.25:s==2?.15:0.; // 光の透け方。1:肌 7:布 2:髪
+  vF = vec4(0.); vG = vec2(0.);
+  if(ball){ // 目: 目の玉の骨から見た位置と、光の向き
+    vTr = 3.; vec3 c = uFx[5].xyz; c.x += p.x>c.x?uFx[5].w:-uFx[5].w; vec3 q = (p-c)*mm, X = normalize(vec3(mX.x,mY.x,mZ.x)), Y = normalize(vec3(mX.y,mY.y,mZ.y)), Z = normalize(vec3(mX.z,mY.z,mZ.z));
+    vec3 L = lightFrom(vPos,Z), H = normalize(L+normalize(uCamPos-vPos)); float R = uFx[6].w; vec2 g = vec2(dot(H,X),dot(H,Y))*R*1.1; g.y = max(g.y,R*.16); vG = g*min(1.,R*.46/max(length(g),1e-3));
+    int h = int(uFx[4].x)*3; vec3 up = normalize(vec3(uBones[h].y,uBones[h+1].y,uBones[h+2].y)); 
+    vF = vec4(q.xy, -(q.x*dot(L,X)+q.y*dot(L,Y))/R, dot(vPos-atM(c),up)*mm/length(vec3(mX.y,mY.y,mZ.y)));
+  } else if(s==1&&uFx[5].w>0.){ vTr = 2.; vec3 q = (p-uFx[5].xyz)*mm; vF.x = smoothstep(70.,80.,abs(q.x))*smoothstep(-44.,-30.,q.y)*smoothstep(32.,20.,q.y); vF.y = smoothstep(8.,13.,q.y)*smoothstep(44.,38.,q.y)*smoothstep(-34.,-28.,q.z); }
   vec3 t = aCol.rgb*aCol.rgb*2.;
   vTint = vec4(s==0?vec3(1.):uPal[s].rgb, 1.);
-  if(uTexOn<.5) vTint.rgb *= t;
+  if(uTexOn<.5&&!strip) vTint.rgb *= t;
   vMat = aMat; vAo = aNrm.w; vUv = aUv;
   gl_Position = uViewProj*vec4(vPos,1.);
   if(uLift>0.&&aMat.x>.9&&aMat.y<.1){ vec4 q = uViewProj*vec4(vPos+normalize(uCamPos-vPos)*uLift,1.); gl_Position.z = q.z/q.w*gl_Position.w; }
+}`;
+  // ---- 生きた肌と目 ----
+  const FLESH = `
+vec3 pale(vec3 c, float k){ return mix(c,vec3(luma(c)),k); }
+vec3 calm(vec3 c){ return pale(c,.30+.38*(1.-min(c.r,min(c.g,c.b))/max(max(c.r,max(c.g,c.b)),1e-3))); } // 色の濃い光ほど白へ寄せる
+// 白飛び止め: 日なたの肌や白い布は、日の強さ3倍×地の色0.6 で階調の肩の先(1.5以上)まで出て、赤と緑が続けて頭打ちになり黄色から白へ変わる。
+// 露出こみでいちばん明るい色が .6 を越えた分を、色合いを保ったまま対数で畳む(強いほど少しだけ金色がかった白へ)。明暗の差は残る
+vec3 tame(vec3 c){ float m = max(c.r,max(c.g,c.b))*max(uMisc.z,.5); if(m<.6) return c; float k = (.6+.25*log(1.+(m-.6)*4.))/m; return mix(c,max(c.r,max(c.g,c.b))*vec3(1.,.88,.62),(1.-k)*.3)*k; }
+// 会話の相手の顔へ、斜め前からそっと添える光。胸より下へは届かない
+vec3 talkLamp(vec3 P, out vec3 D){
+  vec3 d = uFx[7].xyz-P; float R = uFx[7].w, r2 = dot(d,d); D = d*inversesqrt(r2+1e-4); if(R<=0.) return vec3(0.);
+  float a = sat(1.-r2/(R*R)); return uFx[6].rgb*a*a;
+}
+// 肌: 光は皮の下で広がる。赤ほど遠くまで回るので、陰の境目が赤くにじむ
+vec3 wrapRed(vec3 N, vec3 S, vec3 L){ vec3 w = vec3(.52,.30,.22), n = vec3(dot(S,L),dot(S,L)*.6+dot(N,L)*.4,dot(N,L)); n = sat3((n+w)/(1.+w)); return n*sqrt(n); }
+vec3 skin(Surface s, vec3 P, vec3 V, vec3 G, float sh, float ear){
+  vec3 N = s.normal, L = uKeyDir.xyz, S = normalize(N+G), D;
+  vec3 K = calm(uKeyCol.rgb)*.50, T = talkLamp(P,D); // 目は色つきの光に慣れる。肌の色が日や月の色に負けないよう、光の色を弱める
+  vec3 key = K*wrapRed(N,S,L)*mix(vec3(sh),vec3(sqrt(sh)),vec3(.6,.12,0.));
+  vec3 A = calm(ambient(S))*vec3(1.06,.97,.91)+calm(uKeyCol.rgb)*uAmbDn.w*sat(.55-S.y*.6)*(.35+.65*sh)*.8;
+  vec3 ao = pow(vec3(max(s.ao,.02)),vec3(.62,.86,.96)); // くぼみは赤く沈む
+  vec3 lamp = pale(lampLight(P,S,.5)+lampBaked(P,S,.55),.3)*.75;
+  float day = luma(key+lamp)*max(uMisc.z,.5); vec3 tk = T*wrapRed(N,S,D)/(1.+2.2*day);
+  vec3 c = s.albedo*(key*mix(vec3(1.),ao,.4)+A*ao+lamp*ao+tk*mix(vec3(1.),ao,.6));
+  c += s.albedo*vec3(1.,.34,.20)*K*sh*ear*.8*sat(dot(V,-L)*.7+.3)*sat(.5-dot(N,L)); // 日に透ける耳
+  // つや: 広く静かな光と、少しだけ締まった光。濡れた所(つや .5 以上)は強く
+  float wet = smoothstep(.45,.7,s.gloss), nh = sat(dot(N,normalize(L+V))), nt = sat(dot(N,normalize(D+V))), nv = max(abs(dot(normalize(N*.25+G*.75),V)),.22); // 縁の光は細かい凹凸で決めない。面の端の1画素だけ光るのも止める(まぶたや小鼻に白い点が出る)
+  c += K*sh*sat(dot(N,L)*1.6)*(pow(nh,8.)*.060+pow(nh,30.)*(.15+.35*wet))*s.ao + tk*(pow(nt,8.)*.050+pow(nt,30.)*(.15+.35*wet))*s.ao;
+  float fr = pow(1.-nv,4.); c += pale(ambient(normalize(N+vec3(0.,.4,0.))),.35)*fr*.16*s.ao*sat(N.y*.5+.7);
+  c += K*sh*fr*.22*sat(dot(-V,L)*.6+.45)*mix(vec3(1.),s.albedo*2.,.6); // 逆光の縁
+  return c+s.emissive;
+}
+// 目: 上まぶたの影、瞳のふちの暗い輪、奥行き、光の来る方へ動くひとつの光の点、下のうるみ。夜に光って見えないよう、まわりの明るさに合わせる
+vec3 eyeball(Surface s, vec3 P, vec3 V, vec3 G, float sh, vec4 e, vec2 g, bool iris){
+  float R = uFx[6].w, r = length(e.xy), lid = smoothstep(-2.5,6.,e.w); vec3 D, T = talkLamp(P,D), K = calm(uKeyCol.rgb)*.46, a = s.albedo;
+  if(iris){
+    a = pale(a,.12)*(1.-.65*smoothstep(.66,.98,r/R))*mix(1.,.42,lid*.85);
+    a *= .82+.70*max(e.z,0.)*smoothstep(.32,.62,r/R); // 光は瞳を通って、反対の側の底を明るくする
+  } else {
+    a = min(a,vec3(1.))*vec3(.74,.70,.67)*mix(vec3(1.),vec3(.36,.30,.31),lid*.85)*(1.-.40*exp(-max(r-R,0.)*.9));
+    a *= mix(vec3(1.),vec3(.80,.60,.56),smoothstep(R+1.,R+6.,abs(e.x))*.7);
+  }
+  float ao = mix(1.,s.ao,.55);
+  vec3 B = K*sh*sat((dot(G,uKeyDir.xyz)+.5)/1.5)+calm(ambient(G))*.85+pale(lampLight(P,G,.5)+lampBaked(P,G,.55),.3)*.6; B += T*sat((dot(G,D)+.5)/1.5)/(1.+2.2*luma(K)*sh);
+  vec3 c = a*B*ao;
+  float ex = max(uMisc.z,.5), lm = sat(luma(B)*ex*1.25);
+  vec2 d = (e.xy-g)*vec2(1.,1.12); float dot1 = smoothstep(R*.25,R*.07,length(d));
+  c += mix(vec3(1.),pale(B,.4)/max(luma(B),1e-3),.5)*(dot1*.62*lm+(iris?.0:.10)*smoothstep(-2.5,-5.5,e.w)*lm)/ex*mix(1.,ao,.5);
+  return c+s.emissive;
 }`;
   const FS = `
 #include <frame>
@@ -609,9 +721,32 @@ void main(){
 #include <dissolve>
 #include <output>
 layout(std140) uniform Skin { vec4 uBones[192]; vec4 uPal[16]; vec4 uFx[8]; };
-in vec3 vPos; in vec3 vNrm; in vec2 vUv; in vec4 vTint; in vec4 vMat; in float vAo; in float vTr;
+in vec3 vPos; in vec3 vNrm; in vec2 vUv; in vec4 vTint; in vec4 vMat; in float vAo; in float vTr; in vec4 vF; in vec2 vG; in vec4 vHair;
 uniform sampler2D uTint; uniform sampler2D uNormal; uniform float uAtc, uTexOn;
 float grain(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); } // 確認ページの共通部品には ign が無い
+${FLESH}
+// 髪の帯。g=毛の高さ(0は毛の無い所) id=毛ごとの個性 side=毛の丸みの傾き
+float lobe(vec3 T, vec3 H, float e){ float d = dot(T,H); return pow(max(0.,1.-d*d),e); } // 流れと直角にのびるつや
+vec3 hairShade(Surface s, vec3 V, float g, float id, float side, float dip){
+  vec3 T = normalize(vHair.xyz), G0 = s.normal, S = normalize(cross(T,G0)); float in0 = smoothstep(-.25,.15,dot(G0,V)); // 裏から見える帯は暗く
+  s.normal = normalize(G0+S*side*.75);
+  s.albedo = mix(vec3(luma(s.albedo)),s.albedo,.86)*4.*vMat.y*vMat.y*mix(.86,1.08,g)*mix(.60,1.04,smoothstep(.60,.96,dip))*mix(.45,1.,in0); // 毛のすき間の暗さは陰の絵から。抜く縁(g の低い所)は暗くしない
+  s.ao *= mix(.55,1.,in0); s.gloss = 0.; s.metal = 0.; s.rim = .22; s.emissive = s.albedo*uAmbUp.rgb*uFx[1].z;
+  float sh = mix(.22,1.,shadowAt(vPos,G0))*cloudShadow(vPos.xz), j = (id-.5)*.5+(vMat.z-.5)*.22;
+  vec3 c = shadeWith(s,vPos,V,sh*.72), L = uKeyDir.xyz, H = normalize(L+V), U = normalize(V+vec3(0.,1.15,0.));
+  float nl = clamp(dot(G0,L)*1.4+.35,0.,1.), k = s.ao*smoothstep(.45,.95,g)*in0*vMat.x*2.5;
+  vec3 hue = s.albedo/(max(s.albedo.r,max(s.albedo.g,s.albedo.b))+.02);
+  float air = luma(uAmbUp.rgb)+1e-3;
+  c /= mix(vec3(1.),uAmbUp.rgb/air,.5*(1.-sh*nl)); // 日陰でも空の青で髪の色が変わらないように
+  c /= mix(vec3(1.),uKeyCol.rgb/(dot(uKeyCol.rgb,vec3(.3,.59,.11))+1e-3),.4*sh*nl); // 夕日で髪が橙一色にならないよう、日の色を少し弱める
+  vec3 T1 = normalize(T+G0*(.10+j)), T2 = normalize(T-G0*(.16-j));
+  c += uKeyCol.rgb*sh*nl*k*(mix(vec3(1.),hue,.45)*lobe(T1,H,70.)*.20+hue*lobe(T2,H,9.)*.10*(.4+sqrt(s.albedo)));
+  c += mix(vec3(air),uAmbUp.rgb,.25)*k*mix(vec3(1.),hue,.85)*lobe(T1,U,18.)*.15*clamp(G0.y+.7,0.,1.); // 空の映りこみ。日陰でも頭に輪のつやが出る
+  c += uKeyCol.rgb*sh*hue*sqrt(s.albedo)*pow(clamp(dot(V,-L),0.,1.),4.)*pow(1.-abs(dot(G0,V)),2.)*.8; // 逆光で縁がすける
+  vec3 D, K = talkLamp(vPos,D); // 会話の相手に添える光
+  c += K*s.ao*(s.albedo*clamp(dot(G0,D)*.75+.35,0.,1.)+hue*lobe(T1,normalize(D+V),30.)*k*.06)/(1.+1.6*luma(uKeyCol.rgb)*nl*max(uMisc.z,.5));
+  return c;
+}
 void main(){
   // 消えかけ・カメラに近すぎる・主人公を隠している、を網点で抜く
   float keep = uFx[1].x;
@@ -625,10 +760,12 @@ void main(){
     else if(keep<=n) discard;
   }
   vec3 N = normalize(vNrm), V = normalize(uCamPos-vPos);
-  vec3 tint = vec3(1.); float ao = vAo;
+  float hw = 1.;
+  vec3 tint = vec3(1.); vec4 hg = vec4(.8,.5,0.,1.); float ao = vAo;
   if(uTexOn>.5){
-  vec4 tn = texture(uTint,vUv), nm = texture(uNormal,vUv);
+  vec4 tn = texture(uTint,vUv), nm = texture(uNormal,vUv); hw = max(fwidth(tn.g),.05);
   tint = tn.rgb*tn.rgb*2.; ao = nm.b;
+  if(vHair.w>.5){ hg = vec4(tn.g,(tn.r-tn.b)*3.75+.5,nm.r*2.-1.,nm.b); ao *= vAo; }
   vec2 d = nm.rg*2.-1.; d -= sign(d)*min(abs(d),vec2(.008));
   // 接線は画面の微分から作る(頂点に持たなくてよい)
   vec3 dx = dFdx(vPos), dy = dFdy(vPos); vec2 ux = dFdx(vUv), uy = dFdy(vUv);
@@ -640,14 +777,24 @@ void main(){
   }
   Surface s;
   s.albedo = vTint.rgb*tint; s.normal = N; s.ao = ao; s.gloss = vMat.x; s.metal = vMat.y; s.rim = vMat.z;
-  s.trans = vTr;
+  bool flesh = vTr>1.5&&vTr<2.5, ball = vTr>2.5; // 顔のある人の肌と目
+  if(flesh&&vF.y>0.) s.albedo = mix(s.albedo,uPal[15].rgb,smoothstep(.62,.12,luma(tint))*vF.y); // 眉は絵では黒いしるし。色は配色の15番(人ごとの眉の色)
+  s.trans = vTr>1.5?0.:vTr;
   s.emissive = s.albedo*vMat.w*4.;
-  bool eye = vMat.x>.9&&vMat.y<.1;
+  bool eye = !ball&&vMat.x>.9&&vMat.y<.1;
   if(eye){ s.ao = max(s.ao,.72); s.gloss = .55; }
   s.albedo = mix(s.albedo,uFx[2].rgb,uFx[2].a);
   s.emissive += s.albedo*uAmbUp.rgb*uFx[1].z; // 主役は暗がりでも沈ませない
-  vec3 c = shade(s,vPos,V);
-  if(vMat.x>.7&&vMat.y<.1){ // 瞳と濡れた所の映り込み
+  if(vHair.w>.5){ // 毛の無い所を抜く。MSAA があれば標本ごとに抜けて縁がなめらか
+    s.normal = normalize(vNrm); s.albedo = mix(vTint.rgb,uFx[2].rgb,uFx[2].a);
+    cov *= clamp((hg.x-.27-vMat.w*.75)/max(hw,.2)+.5,0.,1.); if(cov<(uAtc>0.?.08:.5)) discard;
+  }
+  vec3 G = normalize(vNrm), c;
+  if(flesh||ball){ float sh = shadowAt(vPos,G)*cloudShadow(vPos.xz); c = flesh?skin(s,vPos,V,G,sh,vF.x):eyeball(s,vPos,V,G,sh,vF,vG,vMat.x>.9); }
+  else if(vHair.w>.5) c = hairShade(s,V,hg.x,hg.y,hg.z,hg.w);
+  else { vec3 D, T = talkLamp(vPos,D); c = shade(s,vPos,V)+T*s.albedo*(1.-.7*s.metal)*s.ao*sat((dot(N,D)+.35)/1.35)/(1.+1.6*luma(uKeyCol.rgb)*sat(dot(N,uKeyDir.xyz)+.3)*max(uMisc.z,.5)); }
+  c = mix(tame(c-s.emissive),c-s.emissive,s.metal*.8)+s.emissive;
+  if(vHair.w<.5&&!ball&&!flesh&&vMat.x>.7&&vMat.y<.1){ // 瞳と濡れた所の映り込み
     vec3 R = normalize(cross(vec3(0.,1.,0.),V)), U = cross(V,R), G0 = normalize(vNrm);
     float k = smoothstep(.973,.990,dot(G0,normalize(V+U*.30-R*.20)))*(eye?1.:.35);
     float k2 = smoothstep(.985,.996,dot(G0,normalize(V-U*.26+R*.17)))*(eye?.35:0.);
@@ -700,6 +847,9 @@ void main(){
       this.hide = {};
       this.near = 0; // 1=カメラに近い所を透かす 2=主人公を隠している所も透かす
       this.fill = 0; // 暗がりで持ち上げる量(主人公用)
+      this.mood = new Float32Array(3); // 表情: ほほえみ 0..1, 眉の上がり -1..1, 口の形(+横に引く -すぼめる)。
+      this.shut = 0; // まぶたの閉じ具合 0..1。どちらも anim.js が毎コマ決める
+      this.lamp = new Float32Array(7); // 会話で添える光: 場所, 届く距離(0=なし), 色
       this.lod = 0; // 0=近 1=中 2=遠
       this.shadowLod = -1; // 影だけ別の形にするとき
       this.kids = [];
@@ -1138,6 +1288,7 @@ void main(){
           M = I.model,
           o = i * SLOT_F;
         I.slot = i;
+        if (M.face && !M.face.iris) measureIris(M);
         if (!M.up) {
           // 確認ページや急ぎの時: その場で送る。画像は解読が済むまで無地で描く
           if (!M.now) M.now = gpuSteps(M);
@@ -1157,9 +1308,26 @@ void main(){
         D[o + 836] = wo >= 0 ? Math.min(I.fade, D[wo + 836]) : I.fade;
         D[o + 837] = wo >= 0 ? D[wo + 837] : I.near;
         D[o + 838] = wo >= 0 ? D[wo + 838] : I.fill;
-        D[o + 839] = 0;
+        D[o + 839] = w ? w.shut : I.shut;
         D.set(I.over, o + 840);
         D.set(w && w.glow[0] + w.glow[1] + w.glow[2] > I.glow[0] + I.glow[1] + I.glow[2] ? w.glow : I.glow, o + 844);
+        const F = M.face,
+          l = w ? w.lamp : I.lamp;
+        if (w) I.lamp.set(l);
+        if (F) {
+          D[o + 848] = F.head;
+          D.set(I.mood, o + 849);
+          D.set(F.at, o + 852);
+          D[o + 855] = F.half;
+        } else D.fill(0, o + 848, o + 856);
+        D[o + 856] = l[4];
+        D[o + 857] = l[5];
+        D[o + 858] = l[6];
+        D[o + 859] = F ? F.iris || 6 : 0;
+        D[o + 860] = l[0];
+        D[o + 861] = l[1];
+        D[o + 862] = l[2];
+        D[o + 863] = l[3];
         if (w) {
           I.lod = w.lod;
           I.shadowLod = w.shadowLod;

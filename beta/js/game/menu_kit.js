@@ -65,7 +65,7 @@ G.Kit = (() => {
     return P;
   };
   const end = ctx => { ctx.globalAlpha = 1; };
-  const opened = () => { S.t0 = performance.now() / 1000; S.scrolls = {}; S.press = null; S.page = ''; S.party = null; };
+  const opened = () => { S.t0 = performance.now() / 1000; S.scrolls = {}; S.press = null; S.page = ''; S.party = null; S.waits = {}; };
   // 画面(タブ)が替わるたびに、中身を少し下から現す。0→1
   const pageIn = id => {
     if (S.page !== id) { S.page = id; S.pageT = S.now; }
@@ -341,6 +341,16 @@ G.Kit = (() => {
     T.round(ctx, x, y, size, size, Math.min(12, size * 0.24)); ctx.strokeStyle = o.on ? C.gold : 'rgba(214,188,122,.4)'; ctx.lineWidth = o.on ? 1.6 : 1; ctx.stroke();
   };
 
+  // 3Dの体が届くまでの舞台: 足もとの輪と、人の背たけに立ちのぼる淡い光。届いたら、体と入れ替わりに消える
+  // (フル3Dの画面では、平たい2Dの絵を代わりに出さない)
+  const waitFor = (ctx, id, x, y, w, h, ok) => {
+    const q = S.waits || (S.waits = {}), was = q[id];
+    if (ok && !was) return;
+    const k = q[id] = clamp((was || 0) + (ok ? -S.dt / 0.25 : S.dt / 0.3), 0, 1);
+    if (k <= 0) { delete q[id]; return; }
+    T.pillar(ctx, x + w / 2, y + h * 0.86, Math.min(w, h), h * 0.66, k, S.now);
+  };
+
   // ---- 3Dの体 ----
   // 四角の中に体を立たせ、指で回せるようにする。3Dの舞台がない端末では2Dの絵を大きく描く
   const body = (ctx, id, x, y, w, h, o) => {
@@ -348,8 +358,8 @@ G.Kit = (() => {
     if (P.glass) {
       const ok = st.show(id, { ...o, x, y, w, h, alpha: P.k * (o.alpha === undefined ? 1 : o.alpha) });
       if (!o.fixed) drag(x, y, w, h, (dx, dy, phase, v) => { S.turned = true; if (phase === 'move') st.turn(id, dx, 0); else st.turn(id, 0, v.vx); });
-      if (ok || !(st.failed && st.failed(id))) return ok;
-    }
+      if (ok || !(st.failed && st.failed(id))) { waitFor(ctx, id, x, y, w, h, ok); return ok; }
+    } else if (st && st.coming && !(G.game.modeStack && G.game.modeStack[0] === 'title')) { waitFor(ctx, id, x, y, w, h, false); return false; }
     const cx = x + w / 2, by = y + h * 0.86, e = o.e;
     ctx.save();
     ctx.beginPath(); ctx.ellipse(cx, by, Math.min(w, h) * 0.26, Math.min(w, h) * 0.06, 0, 0, 7); ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fill();

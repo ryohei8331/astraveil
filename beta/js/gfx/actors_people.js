@@ -133,7 +133,13 @@
         s.wait = 6 + Math.random() * 10;
         s.greet = 0;
         s.vis = 1;
-        if (o.tools) for (const [n, side] of o.tools) tool(I, n, side);
+        if (o.tools)
+          for (const [n, side] of o.tools) {
+            tool(I, n, side);
+            if (n === 'cane' || n === 'wand' || n === 'broom') s.hand = side; // 顔の高さまで来る道具。会話のカメラは反対の側から撮る
+          }
+        const { smile = 0.6 } = W.list[look].face || {};
+        I.anim.warm = Math.max(0.12, Math.min(0.8, 0.22 + 0.2 * smile)); // 人あたり(ほほえみの深さ)
         s.caped = capeOf(look);
         if (o.sword) gear(I, s, 'sword', o.sword);
         if (job !== 'idle') I.anim.play(job, { fade: 0 });
@@ -142,9 +148,9 @@
         const a = I.anim;
         const c = e.def && e.def.visibleCond;
         if (c) { // 条件が合う時だけ姿を見せる人は、ふっと現れて、ふっと消える
-          const on = G.quests.conds[c]() ? 1 : 0;
-          s.vis += (on - s.vis) * (1 - Math.exp(-(s.age < 0.2 ? 60 : 2.2) * dt));
-          I.fade = s.vis;
+          const on = s.talking || G.quests.conds[c]() ? 1 : 0;
+          s.vis += (on - s.vis) * (1 - Math.exp(-(s.age < 0.2 ? 60 : s.talking ? 9 : 2.2) * dt));
+          I.fade = s.vis > 0.98 ? 1 : s.vis; // 1 に届かないままだと、いつまでも網点が残る
           I.visible = s.vis > 0.03;
         }
         if (o.aura) {
@@ -171,6 +177,7 @@
         const near = Math.abs(p.x - e.x) + Math.abs(p.y - e.y) < 5.5 * T;
         if (near && !s.near && s.greet <= 0 && s.age > 0.8 && o.greet && !s.talking) {
           a.play(o.greet, { fade: 0.3 });
+          a.greeting = 2.2;
           s.greet = 40;
           s.wait = 9;
         }
@@ -251,7 +258,7 @@
   };
   const CLOTH = [0x3b6ea5, 0x6e3ba5, 0xa53b6e, 0x3ba56e, 0xa5773b, 0x4a4a5a, 0x8a4434, 0x2f6a6e].map(c => W.dull(c, 0.38));
   const HAIR = [0x3a2c22, 0x6e5540, 0x8a5a34, 0xb8925a, 0x2a2628, 0x7c3f2c, 0x9a9aa6, 0x5a3c4c];
-  const SKIN = [0xf0c4a4, 0xe6b490, 0xd9a47c, 0xc08660];
+  const SKIN = [0xf0c4a4, 0xe6b490, 0xd9a47c, 0xc08660].map((c, i) => W.skin(c, i > 2));
   const ACC = [0x9c4a3a, 0x2f6a6a, 0xb08a3e, 0x4e4a78, 0xc8c0b0, 0x5c6440].map(c => W.dull(c, 0.15));
   // 所属クランの色を上着に使う
   const CLAN = {
@@ -285,13 +292,13 @@
     const h = hash(name);
     const hair = HAIR[(h >> 3) % HAIR.length];
     const cloth = CLOTH[(h >> 6) % CLOTH.length];
-    I.setPalette({ 1: SKIN[(h >> 9) % SKIN.length], 2: hair, 15: hair, 4: cloth, 7: ACC[(h >> 12) % ACC.length], 11: [0x4a4038, 0x3a3c46, 0x5c5240, 0x2f2e34][(h >> 5) % 4], 8: [0x4a7a6a, 0x5a4632, 0x4a6a9a, 0x7a5a34][(h >> 7) % 4] });
+    I.setPalette({ 1: SKIN[(h >> 9) % SKIN.length], 2: hair, 15: W.brow(hair), 4: cloth, 7: ACC[(h >> 12) % ACC.length], 11: [0x4a4038, 0x3a3c46, 0x5c5240, 0x2f2e34][(h >> 5) % 4], 8: [0x4a7a6a, 0x5a4632, 0x4a6a9a, 0x7a5a34][(h >> 7) % 4] });
     if (robe) I.setPalette({ 3: W.dull(cloth, 0.1), 4: 0x3c3a48 });
     if (clan && CLAN[clan]) I.setPalette(CLAN[clan]);
     const f = FRIEND[name];
     if (f) {
       I.setPalette(f[1]);
-      I.setPalette({ 15: f[1][2] });
+      I.setPalette({ 15: W.brow(f[1][2]) });
     }
   };
   const heightBy = e => W.heightOf(lookOf(e.name, e.kind === 'ally' ? STYLE[e.style] || 'sword' : e.gearLook)) + 0.06;
@@ -459,7 +466,7 @@
     update(I, e, s, dt) {
       const a = I.anim;
       s.vis += ((e.away ? 0 : 1) - s.vis) * (1 - Math.exp(-2.5 * dt)); // 夕暮れに家へ帰り、朝にまた出てくる
-      I.fade = s.vis;
+      I.fade = s.vis > 0.98 ? 1 : s.vis; // 1 に届かないままだと、いつまでも網点が残る
       I.visible = s.vis > 0.03;
       if (!I.visible) return;
       if (e.act !== s.act) {

@@ -209,7 +209,7 @@ G.Guide = (() => {
     list.push('廟の床下の「書架」で、七つの星ともう一度戦う');
     return `\nまだできること: ${list.join('、')}。`;
   };
-  // 同じ街に、まだ受け取っていない報酬があれば、先にそれを受け取りに行く
+  // まだ受け取っていない報酬は、同じ街か、次の目的への道すじか、すぐ近く(2つ先の土地まで)にあれば、先に受け取りに行く
   const OWED = [
     { zone: 'alba_town', npc: 'mireille', ok: () => (act('q_goblin_cull') || {}).stage === 1, get: ['ミレイユに報告する', '報酬は600ステラとスキル書。アルバの街のギルド会館の前にいる。'] },
     { zone: 'brenzal_town', npc: 'rozzo', ok: () => F().orochi_dead && !done('q_orochi'), get: ['ロッツォにオロチ討伐を報告する', '報酬は1,500ステラと鉄の鎖帷子。ブレンザールのギルドの前にいる。'] },
@@ -217,7 +217,25 @@ G.Guide = (() => {
   ];
   const current = () => STEPS.find(x => !x.ok());
   const wants = () => { const s = current(), a = s && s.at && s.at(); return (a && a.item) || null; }; // いま買いに来た品
-  const owed = () => { const o = OWED.find(x => x.zone === G.world.zoneId && x.ok()); return o && { at: () => ({ zone: o.zone, npc: o.npc }), get: () => o.get }; };
+  for (const o of OWED) { const get = o.get; o.at = () => ({ zone: o.zone, npc: o.npc }); o.get = () => get; }
+  const findOwed = () => {
+    const here = G.world.zoneId, list = OWED.filter(o => o.ok());
+    if (!list.length) return null;
+    const same = list.find(o => o.zone === here);
+    if (same) return same;
+    const s = current(), a = s && s.at && s.at();
+    if (a && a.zone === here) return null; // 目的がこの土地にあるなら、それを先に
+    const way = a ? reachable(here, id => id === a.zone).way : [];
+    const far = o => { const w = reachable(here, id => id === o.zone).way; return w.length && (way.includes(o.zone) || w.length <= 2) ? w.length : 99; };
+    const best = list.map(o => [far(o), o]).sort((p, q) => p[0] - q[0])[0];
+    return best[0] < 99 ? best[1] : null;
+  };
+  let due = null, dueAt = -1, dueKey = '';
+  const owed = () => { // 道すじ探しは0.25秒ごと。受け取ったら、その場で次へ
+    const t = G.player ? G.player.playT : 0, k = G.world.zoneId + OWED.map(o => +!!o.ok()).join('');
+    if (k !== dueKey || Math.abs(t - dueAt) > 0.25) { dueKey = k; dueAt = t; due = findOwed(); }
+    return due;
+  };
   const next = () => {
     const s = current(), w = owed();
     if (!s) return { title: '七つの星をすべて見届けた', detail: `この世界の続きは、あなたの自由だ。${rest()}`, index: STEPS.length, total: STEPS.length, clear: true };
@@ -230,17 +248,17 @@ G.Guide = (() => {
   const open = x => !x.cond || !G.quests.conds[x.cond] || !!G.quests.conds[x.cond]();
   // 通れる道だけをたどって、目的の土地へ向かう最初の出口を返す
   const reachable = (from, hit) => {
-    const Z = G.DATA.zones, seen = new Set([from]), q = [[from, null]];
-    for (const [id, first] of q) {
+    const Z = G.DATA.zones, seen = new Set([from]), q = [[from, null, []]];
+    for (const [id, first, way] of q) { // way: 通る土地の並び
       const z = Z[id];
       if (!z) break; // 題字の丘など、一覧に無い土地
       for (const e of [...(z.exits || []), ...(z.props || []).filter(p => p.type === 'portal')]) {
         if (!open(e) || !Z[e.to] || seen.has(e.to)) continue;
-        if (hit(e.to)) return { id: e.to, first: first || e };
-        seen.add(e.to); q.push([e.to, first || e]);
+        if (hit(e.to)) return { id: e.to, first: first || e, way: [...way, e.to] };
+        seen.add(e.to); q.push([e.to, first || e, [...way, e.to]]);
       }
     }
-    return { id: null, first: null };
+    return { id: null, first: null, way: [] };
   };
   const route = (from, to) => reachable(from, id => id === to).first;
   const spot = { x: 0, y: 0, label: '', kind: '', e: null };

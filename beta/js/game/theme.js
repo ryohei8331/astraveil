@@ -364,6 +364,25 @@ G.Theme = (() => {
     ctx.globalAlpha = a;
   };
 
+  // 体が届くのを待つ光: 足もと(cx, by)の輪と、背たけ tall に立ちのぼる淡い光。r は幅のもと
+  const pillar = (ctx, cx, by, r, tall, k, t) => {
+    const a = ctx.globalAlpha, p = 0.82 + 0.18 * Math.sin(t * 2.6);
+    ctx.save(); ctx.globalAlpha = a * ease(k);
+    ctx.beginPath(); ctx.ellipse(cx, by, r * 0.27, r * 0.062, 0, 0, 7); ctx.fillStyle = 'rgba(0,0,0,.34)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(214,188,122,.55)'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.translate(cx, by); ctx.scale(r * 0.2 / tall, 1);
+    const g = ctx.createRadialGradient(0, -tall * 0.48, 0, 0, -tall * 0.48, tall * 0.56);
+    g.addColorStop(0, `rgba(150,226,214,${0.34 * p})`); g.addColorStop(0.45, `rgba(127,224,208,${0.15 * p})`); g.addColorStop(1, 'rgba(127,224,208,0)');
+    ctx.fillStyle = g; ctx.fillRect(-tall, -tall * 1.05, tall * 2, tall * 1.1);
+    ctx.restore();
+    for (let i = 0; i < 9; i++) { // 昇る光の粒
+      const u = (t * (0.16 + 0.03 * (i % 4)) + i * 0.377) % 1;
+      ctx.globalAlpha = a * k * Math.sin(u * Math.PI) * 0.8;
+      ctx.beginPath(); ctx.arc(cx + Math.sin(i * 2.4 + u * 3) * r * 0.1, by - u * tall, 1.1 + 0.5 * (i % 3), 0, 7); ctx.fillStyle = '#c9fff2'; ctx.fill();
+    }
+    ctx.globalAlpha = a;
+  };
+
   // 品物の種類・属性・武器の種類から絵の名前を選ぶ(個別の絵が登録されていればそれを使う)
   const itemIcon = id => {
     if (IC[id]) return id;
@@ -386,7 +405,7 @@ G.Theme = (() => {
   const skillIcon = id => IC[id] ? id : glyphOf(((G.DATA.skills || {})[id] || {}).icon) || 'star';
 
   return {
-    C, FACE, font, text, width, fit, spaced, panel, rule, bar, button, disc, icon, moon, addIcons, itemIcon, skillIcon, glyphOf, plain, round, mix, hpColor, ease, inOut,
+    C, FACE, font, text, width, fit, spaced, panel, rule, bar, button, disc, icon, moon, addIcons, itemIcon, skillIcon, glyphOf, plain, round, mix, hpColor, ease, inOut, pillar,
     has: n => !!IC[n], get names() { return Object.keys(IC); },
   };
 })();

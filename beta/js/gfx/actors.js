@@ -356,6 +356,7 @@
     const k = (q.level === 2 ? 1 : q.level === 1 ? 0.8 : 0.55) * q.trim;
     const hero = e === G.player;
     if (hero) r.lod = q.rung >= 8 ? 1 : 0;
+    else if (e === talkWith) r.lod = 0; // 顔を大きく写すので、いちばん細かい形で
     else {
       // 境目で行ったり来たりしないよう、近い形へ戻る時だけ余裕を持たせる
       // 人が多く見えている所(街)ほど、細かい形は近くの人だけにする
@@ -388,8 +389,10 @@
     status(r, I, dt);
     if (r.lean) sway(r, I, dt);
     r.fadeIn = Math.min(1, r.fadeIn + dt * 4);
-    if (e.kind === 'npc' || e.kind === 'fake' || e.kind === 'folk') r.veil += (inWay(nx, nz, r.y, r.height, e) - r.veil) * Math.min(1, dt * 11);
-    else if (e.kind === 'enemy' && r.height < 3 && !e.def.boss && !e.def.unique) {
+    if (e.kind === 'npc' || e.kind === 'fake' || e.kind === 'folk') {
+      r.veil += (inWay(nx, nz, r.y, r.height, e) - r.veil) * Math.min(1, dt * (e === talkWith ? 30 : 11));
+      if (r.veil > 0.96) r.veil = 1; // 戻りきる手前で、体に細かい点々が残らないように
+    } else if (e.kind === 'enemy' && r.height < 3 && !e.def.boss && !e.def.unique) {
       // 手前の小さな魔物が画面をふさいだら、うっすら透かす(狙っている相手はそのまま)
       const clear = e === X.camera.foe || inWay(nx, nz, r.y, r.height, e) === 1;
       r.veil += ((clear ? 1 : 0.3) - r.veil) * Math.min(1, dt * 11);
@@ -496,6 +499,43 @@
   };
   // 町の人は、近くに来た主人公のほうを見る。話しかけられたら体ごと向く
   const eye = new Float32Array(3);
+  const gaze = new Float32Array(3);
+  // 会話の相手に添える光: 顔の斜め前の上、カメラの側。日が当たっている側に合わせて左右を決め、会話の間は動かさない。
+  // 場面の明るさに合わせた強さにして、昼は陰を起こすだけ、夜は顔の形が読めるだけにとどめる
+  const talkLight = (r, dt, on) => {
+    const { I, s } = r;
+    const k = (s.litK = clamp((s.litK || 0) + (on ? dt * 1.6 : -dt * 2.2), 0, 1));
+    const L = I.lamp;
+    if (k <= 0) {
+      L[3] = 0;
+      return;
+    }
+    const E = X.env;
+    const b = I.model.id.head;
+    const c = X.camera.pos;
+    const o = I.wp;
+    let i = b * 3;
+    let fx = c[0] - o[i];
+    let fz = c[2] - o[i + 2];
+    const l = Math.hypot(fx, fz) || 1;
+    fx /= l;
+    fz /= l;
+    if (on && !s.litS) {
+      const v = E.keyDir[0] * fz - E.keyDir[2] * fx; // カメラから見て、日が右から来るか左から来るか
+      s.litS = Math.abs(v) > 0.12 ? Math.sign(v) : 1;
+    } else if (!on && k < 0.05) s.litS = 0;
+    const q = s.litS || 1;
+    L[0] = o[i] + (fx * 0.95 + fz * 0.85 * q) * 1.0;
+    L[1] = o[i + 1] + 0.1 * I.scale + 0.75;
+    L[2] = o[i + 2] + (fz * 0.95 - fx * 0.85 * q) * 1.0;
+    L[3] = 2.7;
+    const ex = Math.max(0.5, E.exposure || 1);
+    const n = E.night || 0;
+    const a = ((k * k * (3 - 2 * k)) / ex) * (2.6 - 1.15 * n);
+    L[4] = a * (1.02 + 0.12 * n); // ほんのり暖かい白。夜は灯りの色
+    L[5] = a * 0.94;
+    L[6] = a * (0.86 - 0.16 * n);
+  };
   const face = (r, dt) => {
     const a = r.I.anim;
     const { e, s, def } = r;
@@ -508,16 +548,33 @@
       s.turned =
         (s.turned || 0) +
         ((talk || (d < 2.6 && s.speed < 0.3) ? 1 : 0) - (s.turned || 0)) * (1 - Math.exp(-(talk ? 6 : 2.5) * dt));
-      if (s.turned > 0.01) r.I.yaw = r.yaw + clamp(wrap(Math.atan2(x, z) - r.yaw), -2.4, 2.4) * s.turned * (talk ? 1 : 0.6);
+      // 話す時は、真後ろから声をかけられても体ごと向き直る。通りすがりには、無理のない所まで
+      const most = 2.4 + 0.75 * (s.full = clamp((s.full || 0) + (talk ? dt * 3 : -dt * 1.5), 0, 1));
+      let to = wrap(Math.atan2(x, z) - r.yaw);
+      if (s.side && Math.abs(to) > 2.6 && Math.sign(to) !== s.side) to += s.side * PI * 2; // 真後ろで、右回りと左回りを行き来しない
+      s.side = Math.sign(to);
+      if (s.turned > 0.01) r.I.yaw = r.yaw + clamp(to, -most, most) * s.turned * (talk ? 1 : 0.6);
     }
+    if (r.I.model.face) talkLight(r, dt, talk);
     if (!a || !(a instanceof X.anim.Anim)) return;
     if (d < 5.5 && def.look !== false) {
       eye[0] = hx;
       eye[1] = hy + 1.52;
       eye[2] = hz;
       a.look = eye;
+      if (talk) {
+        // 目は主人公とカメラの間を見る。遊んでいる人と目が合う
+        const c = X.camera.pos;
+        eye[0] += (c[0] - hx) * 0.3;
+        eye[2] += (c[2] - hz) * 0.3;
+        gaze[0] = hx + (c[0] - hx) * 0.8;
+        gaze[1] = eye[1] + (c[1] - eye[1]) * 0.8;
+        gaze[2] = hz + (c[2] - hz) * 0.8;
+      }
     } else a.look = null;
+    a.gaze = talk && a.look ? gaze : null;
     a.talking = talk && speaking;
+    a.saying = a.talking ? G.dialog.saying : '';
   };
   let speaking = false;
 
@@ -649,12 +706,14 @@ void main(){
   };
 
   // ======== 会話の相手 ========
+  let heard = null; // いま話している人の名札
   const findPartner = () => {
     const g = G.dialog;
-    if (!g || !g.active || G.game.mode !== 'dialog') return null;
-    if (talkWith && !talkWith.dead) return talkWith;
-    const p = G.player;
+    if (!g || !g.active || G.game.mode !== 'dialog') return (heard = null);
     const sp = g.speaker || '';
+    if (talkWith && !talkWith.dead && sp === heard) return talkWith;
+    heard = sp; // 続けて別の人が話し出したら、その人を探し直す。名前の合う人がいなければ、今の相手のまま
+    const p = G.player;
     let best = null;
     let bd = 1e9;
     for (const e of G.world.entities) {
@@ -666,7 +725,7 @@ void main(){
         best = e;
       }
     }
-    return best;
+    return best || (talkWith && !talkWith.dead ? talkWith : null);
   };
 
   // ======== モデルの取り寄せ ========
@@ -692,10 +751,29 @@ void main(){
     }
   };
   // その場所に決まって居る人と敵のモデル(題字の裏で先に取り寄せる時にも使う)
-  const modelsFor = zone => {
+  // もう倒した主や、今は出る条件のそろわない敵の体は、GPU に置かない(1体で 7MB)。late があれば、そちらへ分ける
+  const later = s => {
+    if (s.once && G.quests.flags[s.once]) return true;
+    const c = s.cond && G.quests.conds[s.cond];
+    if (!c) return false;
+    const S = G.time.S;
+    const t = S.t;
+    try {
+      if (c()) return false;
+      S.t = t + 40; // 夜に出る主は、日の暮れる40秒前から用意しておく
+      return !c();
+    } catch (err) {
+      return true; // 主人公がまだいない
+    } finally {
+      S.t = t;
+    }
+  };
+  const modelsFor = (zone, late) => {
     const set = new Set();
     for (const s of zone.spawns || [])
-      wish(set, D.enemy[s.enemy] || D.enemy._default, { def: G.DATA.enemies[s.enemy] || {}, defId: s.enemy, kind: 'enemy' });
+      if (later(s)) {
+        if (late && !(s.once && G.quests.flags[s.once])) late.push(s);
+      } else wish(set, D.enemy[s.enemy] || D.enemy._default, { def: G.DATA.enemies[s.enemy] || {}, defId: s.enemy, kind: 'enemy' });
     for (const n of zone.npcs || []) wish(set, D.npc[n.id] || D.npc._default, { def: G.DATA.npcs[n.id] || {}, id: n.id, kind: 'npc' });
     for (const n of zone.models || []) set.add(n); // ゾーンのデータに直接書いてもよい
     return [...set];
@@ -710,7 +788,8 @@ void main(){
       corpses.length = 0;
     }
     talkWith = null;
-    const set = new Set([...heroModels(), ...modelsFor(zone)]);
+    late.length = 0;
+    const set = new Set([...heroModels(), ...modelsFor(zone, late)]);
     for (const e of G.world.entities) wish(set, defOf, e);
     for (const r of corpses) for (const n of r.models || []) set.add(n);
     X.models.forgive();
@@ -718,6 +797,21 @@ void main(){
     wanted = [...set];
     X.models.need(heroModels(), true);
     X.models.need(wanted);
+    for (const s of late) X.models.ahead(foeModels(s)); // ファイルだけは受け取っておく
+  };
+  // 夜になるなどして条件がそろったら、姿を見せる前に用意する
+  const late = [];
+  const foeModels = s => {
+    const set = new Set();
+    wish(set, D.enemy[s.enemy] || D.enemy._default, { def: G.DATA.enemies[s.enemy] || {}, defId: s.enemy, kind: 'enemy' });
+    return [...set];
+  };
+  const turnUp = () => {
+    for (let i = late.length - 1; i >= 0; i--)
+      if (!later(late[i])) {
+        X.models.need(foeModels(late[i]), true);
+        late.splice(i, 1);
+      }
   };
   // 出口に近づいたら(16m)、その先の土地の体のファイルを受け取っておく。通信の待ちを幕の裏に持ちこまない
   const told = new Set();
@@ -773,7 +867,6 @@ void main(){
   const coming = e => {
     const r = recs.get(e);
     if (!r || r.on || !r.def || broken.has(r.def) || !r.models.length) return false;
-    if (e === G.player && (r.wait || 0) >= 2.5) return false; // 自分の姿だけは、待たずに絵で出す
     for (const n of r.models) if (waiting(n) || X.models.state(n) === 'idle' || X.models.away(n)) return true;
     return false;
   };
@@ -839,6 +932,7 @@ void main(){
       hz = p.y / T;
       hy = W.standAt(hx, hz);
       if (frame % 40 === 0 && lastZone) lookAhead(p);
+      if (late.length && frame % 30 === 0) turnUp();
       talkWith = findPartner();
       speaking = !!(talkWith && !G.dialog.full);
       if (p) one(p, dt, q);
@@ -920,6 +1014,12 @@ void main(){
           /* 名札だけの失敗は体に影響させない */
         }
         r.tall = G.Labels.endHead() || 0;
+      }
+      // 自分の体がまだ届かない間は、居場所が分かるように光の柱を立てる(平たい絵は出さない)
+      const mine = recs.get(p);
+      if (mine && !mine.on && mine.wait > 0.1 && coming(p)) {
+        const o = project(p.x, p.y);
+        if (o) G.Theme.pillar(ctx, o.x, o.y, o.scale * 58, o.scale * 34, clamp(mine.wait * 2, 0, 1), time);
       }
       // 主人公に付く2Dの効果(詠唱の輪)
       const r = has(p);
