@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#4b4878">
+<title>どちらから試しますか</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { height: 100%; background: #2a1512; -webkit-text-size-adjust: 100%; } body { min-height: 100%; color: #fff3da; font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif; touch-action: manipulation; }
+  #pic { position: fixed; left: 0; top: 0; width: 100%; height: 100%; }
+  main { position: relative; display: flex; flex-direction: column; min-height: 100vh; min-height: 100svh; max-width: 460px; margin: 0 auto; padding: calc(36px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left)); }
+  h1 { flex: 1; min-height: 150px; font: 600 29px/1.6 "Hiragino Mincho ProN", "Yu Mincho", serif; letter-spacing: .06em; text-align: center; text-shadow: 0 1px 12px rgba(40,20,60,.55); }
+  nav { display: grid; gap: 14px; }
+  a { display: flex; flex-direction: column; justify-content: center; min-height: 104px; padding: 16px 20px; border-radius: 16px; color: inherit; text-decoration: none; background: rgba(110,42,26,.93); box-shadow: 0 0 0 1.5px #e9c078, 0 10px 26px rgba(20,6,2,.45); } a:active { transform: scale(.98); }
+  a b { font: 600 25px/1.5 "Hiragino Mincho ProN", "Yu Mincho", serif; letter-spacing: .04em; } a span { font-size: min(14px, 3.9vw); line-height: 1.7; color: #f7dcae; }
+  .low p { margin-top: 16px; font-size: 13px; line-height: 1.7; text-align: center; color: #f7dcae; text-shadow: 0 1px 4px #1c0a06; }
+  #last { display: none; width: 100%; min-height: 46px; margin-top: 14px; border: 0; border-radius: 12px; font: 600 14px "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif; color: #fff3da; background: rgba(30,12,8,.62); box-shadow: 0 0 0 1px rgba(233,192,120,.5); cursor: pointer; }
+  @media (orientation: landscape) and (max-height: 520px) { main { max-width: 860px; display: grid; grid-template-columns: 1fr minmax(330px, 1.15fr); grid-template-rows: 1fr auto; gap: 0 26px; align-items: center; padding-top: calc(16px + env(safe-area-inset-top)); padding-bottom: calc(14px + env(safe-area-inset-bottom)); } h1 { min-height: 0; align-self: start; padding-top: 10px; font-size: 25px; text-align: left; } nav { grid-column: 2; grid-row: 1 / 3; } .low { grid-column: 1; grid-row: 2; align-self: end; } .low p { margin-top: 0; text-align: left; } #last { margin: 0 0 12px; } }
+</style>
+</head>
+<body>
+<canvas id="pic"></canvas>
+<main>
+  <h1>どちらから<br>試しますか</h1>
+  <nav>
+    <a href="scene/index.html"><b>物語のはじまり(40秒)</b><span>「え、何これ」と思うところがあるか</span></a>
+    <a href="land/index.html?new"><b>大地を歩く(5分)</b><span>ひっかかり・熱・地面のつなぎ目がないか</span></a>
+  </nav>
+  <div class="low"><button id="last" type="button">前の散歩の結果を見る</button><p>音を出して、低電力モードは切ってください。</p></div>
+</main>
+<script src="card.js?v=673db5e6"></script>
+<script>
+'use strict';
+(() => {
+  const get = k => { try { return localStorage.getItem('gate0_' + k); } catch (e) { return null; } }, put = (k, v) => { try { localStorage.setItem('gate0_' + k, v); } catch (e) { void e; } }, read = k => { try { return JSON.parse(get(k) || 'null'); } catch (e) { return null; } };
+  const run = read('run'), btn = document.getElementById('last'); let r = read('result');
+  if (get('state') === 'see' && run && !run.done && run.at) { run.lost++; run.at.push(Math.round(run.sec)); run.cut = 1; run.done = 1; r = run; put('run', JSON.stringify(run)); put('result', JSON.stringify(r)); put('state', 'bye'); btn.textContent = `前の散歩は ${CARD.time(run.sec)}で止まりました`; }
+  if (!r) return; btn.style.display = 'block';
+  btn.onclick = () => { const box = CARD.show(r, { on: () => box.remove(), walk: () => { location.href = 'land/index.html?new'; }, save: q => put('result', JSON.stringify(q)) }); };
+})();
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); }); // 戻ってきた時に、結果を読みなおす
+(() => {
+  const cv = document.getElementById('pic'), c = cv.getContext('2d'); let was = '';
+  const draw = () => {
+    const W = cv.clientWidth, H = cv.clientHeight, D = Math.min(2, window.devicePixelRatio || 1); if (was && was[0] === W && Math.abs(was[1] - H) < 120) return; was = [W, H]; // 上下の帯が出入りしただけなら、描きなおさない
+    cv.width = W * D; cv.height = H * D; c.setTransform(D, 0, 0, D, 0, 0);
+    let s = 7; const R = () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }, mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k), rgb = (a, o = 1) => `rgba(${a.map(v => Math.round(Math.max(0, Math.min(255, v)))).join(',')},${o})`, cl = v => Math.max(0, Math.min(1, v));
+    const wide = W > H, hy = H * (wide ? 0.58 : 0.47), U = Math.min(W, H * 0.8) / 390, hw = wide ? W * 0.30 : W * 0.56, hx = wide ? W * 0.25 : W * 0.37, hh = (wide ? H * 0.27 : H * 0.155);
+    let g = c.createLinearGradient(0, 0, 0, hy); for (const [k, v] of [[0, '#45457a'], [0.38, '#7d6799'], [0.7, '#cf8b92'], [0.9, '#f0ae80'], [1, '#f8c98c']]) g.addColorStop(k, v); c.fillStyle = g; c.fillRect(0, 0, W, hy + 2);
+    const puff = (x, y, r, q, o) => { const k = c.createRadialGradient(x, y, 0, x, y, r); k.addColorStop(0, rgb(q, o)); k.addColorStop(0.55, rgb(q, o * 0.55)); k.addColorStop(1, rgb(q, 0)); c.fillStyle = k; c.fillRect(x - r, y - r, r * 2, r * 2); };
+    const cloud = (x, y, w, h, n) => { for (let i = 0; i < n; i++) { const a = R() * 2 - 1, up = Math.pow(1 - a * a, 0.7) * (0.55 + 0.45 * Math.sin(a * 7 + x)), t = R(), px = x + a * w, py = y - up * h * t, r = (0.16 + 0.16 * R()) * h * (1.2 - 0.5 * t); puff(px, py + r * 0.25, r, [156, 112, 150], 0.34); puff(px - r * 0.22, py - r * 0.22, r * 0.72, mix([238, 164, 150], [255, 224, 188], t), 0.42); } };
+    cloud(W * 0.86, hy * 0.90, W * 0.36, hy * 0.40, 150); cloud(W * 0.10, hy * 0.80, W * 0.22, hy * 0.16, 60); c.globalAlpha = 0.5; for (let i = 0; i < 7; i++) { const y = hy * (0.12 + 0.075 * i), x = W * R(); c.strokeStyle = rgb([255, 214, 196], 0.22); c.lineWidth = 1 + 3 * R(); c.beginPath(); c.moveTo(x - W * 0.4, y + 9); c.bezierCurveTo(x - W * 0.1, y - 5, x + W * 0.1, y + 6, x + W * 0.45, y - 7); c.stroke(); } c.globalAlpha = 1;
+    c.fillStyle = '#a9738a'; c.beginPath(); c.moveTo(0, hy + 1); for (let x = 0; x <= W; x += 6) c.lineTo(x, hy - U * (9 + 7 * Math.sin(x * 0.011 + 1) + 4 * Math.sin(x * 0.034))); c.lineTo(W, hy + 1); c.fill();
+    for (const [x, w, h] of [[0.735, 40, 13], [0.80, 30, 17], [0.875, 46, 14], [0.945, 30, 11]]) { const X = W * x, w2 = w * U, h2 = h * U; c.fillStyle = '#6d4a55'; c.fillRect(X, hy - h2, w2, h2 + 3); c.fillStyle = '#4b3140'; c.beginPath(); c.moveTo(X - 3 * U, hy - h2); c.lineTo(X + 5 * U, hy - h2 - 11 * U); c.lineTo(X + w2 - 5 * U, hy - h2 - 11 * U); c.lineTo(X + w2 + 3 * U, hy - h2); c.fill(); for (let i = 0; i < 2; i++) { const a = X + w2 * (0.24 + 0.42 * i), b = hy - h2 * 0.62; puff(a + 2 * U, b + 2 * U, 11 * U, [255, 196, 96], 0.5); c.fillStyle = '#ffe2a0'; c.fillRect(a, b, 3.6 * U, 4.4 * U); } }
+    g = c.createLinearGradient(0, hy, 0, H); g.addColorStop(0, '#d98a3c'); g.addColorStop(0.16, '#b7641f'); g.addColorStop(0.5, '#70331a'); g.addColorStop(1, '#2a1512'); c.fillStyle = g; c.fillRect(0, hy, W, H - hy);
+    const top = x => { const a = (x - hx) / hw; return Math.abs(a) >= 1 ? 0 : hh * Math.pow(1 - a * a, 1.25) * (1 + 0.10 * a + 0.05 * Math.sin(a * 5)); };
+    c.beginPath(); c.moveTo(hx - hw, hy + 3); for (let x = hx - hw; x <= hx + hw; x += 3) c.lineTo(x, hy + 3 - top(x)); c.lineTo(hx + hw, hy + 3); g = c.createLinearGradient(hx - hw * 0.7, 0, hx + hw, 0); g.addColorStop(0, '#e79a3e'); g.addColorStop(0.55, '#c06a28'); g.addColorStop(1, '#7a3f34'); c.fillStyle = g; c.fill(); c.lineCap = 'round';
+    const blade = (x, y, l, q, w) => { const k = l * (0.30 + 0.35 * R()); c.strokeStyle = q; c.lineWidth = w; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + k * 0.2, y - l * 0.7, x + k, y - l); c.stroke(); };
+    for (let i = 0, n = 2400; i < n; i++) { const v = i / n, x = hx + (R() * 2 - 1) * hw, t = top(x); if (t < 2) continue; const y = hy + 4 - t * (1 - v) * (0.93 + 0.07 * R()), a = (x - hx) / hw, L = cl(0.62 - 0.62 * a + 0.35 * (1 - v) - 0.25 + 0.34 * (R() - 0.5)); blade(x, y, (3 + 4.5 * v) * U, rgb(mix([112, 54, 38], [255, 190, 92], L), 0.85), 0.9 * U); }
+    for (let i = 0, n = 2600; i < n; i++) { const v = Math.pow(i / n, 1.5), y = hy + 5 + v * (H - hy) * 1.06, x = R() * W * 1.06 - W * 0.05, L = cl(0.9 - 1.25 * v + 0.42 * (R() - 0.5)), q = mix([58, 26, 20], [248, 176, 78], L); blade(x, y, (5 + 46 * v) * U, rgb(q, 0.8), (0.8 + 2.2 * v) * U); }
+    const P = [[wide ? 0.03 : -0.06, 0.205, 40], [wide ? 0.11 : 0.24, 0.115, 25], [wide ? 0.17 : 0.42, 0.062, 16], [wide ? 0.21 : 0.525, 0.030, 10]].map(([x, y, h]) => [W * x, hy + (H - hy) * y * 1.5, h * U * 1.25]); c.lineWidth = 1;
+    P.forEach(([x, y, h], i) => { c.strokeStyle = '#4a2a20'; c.lineWidth = h * 0.12; c.beginPath(); c.moveTo(x, y + h * 0.1); c.lineTo(x + h * 0.04, y - h); c.stroke(); c.strokeStyle = 'rgba(255,196,120,.7)'; c.lineWidth = h * 0.035; c.beginPath(); c.moveTo(x - h * 0.045, y); c.lineTo(x - h * 0.01, y - h); c.stroke(); const n = P[i + 1] || [hx + hw * 0.36, hy - top(hx + hw * 0.36) * 0.42, 0], y0 = y - h * 0.94, y1 = n[1] - n[2] * 0.94, w = Math.max(0.9, h * 0.075); for (const [q, lw, o] of [['#5b3422', w, w * 0.25], ['#f0cd92', w * 0.62, 0]]) { c.strokeStyle = q; c.lineWidth = lw; c.beginPath(); c.moveTo(x, y0 + o); c.quadraticCurveTo((x + n[0]) / 2, Math.max(y0, y1) + h * 0.16 + o, n[0], y1 + o); c.stroke(); } });
+    c.strokeStyle = 'rgba(60,36,66,.8)'; c.lineWidth = 1.2; for (let i = 0; i < 6; i++) { const x = W * (0.5 + 0.22 * R()), y = hy * (0.52 + 0.14 * R()), r = (2.5 + 2 * R()) * U; c.beginPath(); c.moveTo(x - r, y - r * 0.4); c.quadraticCurveTo(x - r * 0.4, y - r * 0.5, x, y); c.quadraticCurveTo(x + r * 0.4, y - r * 0.5, x + r, y - r * 0.4); c.stroke(); }
+    g = c.createLinearGradient(0, hy, 0, H); g.addColorStop(0, 'rgba(36,14,12,0)'); g.addColorStop(0.45, 'rgba(36,14,12,.35)'); g.addColorStop(1, 'rgba(36,14,12,.72)'); c.fillStyle = g; c.fillRect(0, hy, W, H - hy);
+  };
+  draw(); addEventListener('resize', draw);
+})();
+</script>
+</body>
+</html>
