@@ -15,7 +15,7 @@
   h1 { flex: 1; min-height: 150px; font: 600 29px/1.6 "Hiragino Mincho ProN", "Yu Mincho", serif; letter-spacing: .06em; text-align: center; text-shadow: 0 1px 12px rgba(40,20,60,.55); }
   nav { display: grid; gap: 14px; }
   a { display: flex; flex-direction: column; justify-content: center; min-height: 104px; padding: 16px 20px; border-radius: 16px; color: inherit; text-decoration: none; background: rgba(110,42,26,.93); box-shadow: 0 0 0 1.5px #e9c078, 0 10px 26px rgba(20,6,2,.45); } a:active { transform: scale(.98); }
-  a b { font: 600 25px/1.5 "Hiragino Mincho ProN", "Yu Mincho", serif; letter-spacing: .04em; } a span { font-size: min(14px, 3.9vw); line-height: 1.7; color: #f7dcae; }
+  a b { font: 600 25px/1.5 "Hiragino Mincho ProN", "Yu Mincho", serif; letter-spacing: .04em; } a span { font-size: min(14px, 3.6vw); line-height: 1.7; color: #f7dcae; }
   .low p { margin-top: 16px; font-size: 13px; line-height: 1.7; text-align: center; color: #f7dcae; text-shadow: 0 1px 4px #1c0a06; }
   #last { display: none; width: 100%; min-height: 46px; margin-top: 14px; border: 0; border-radius: 12px; font: 600 14px "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif; color: #fff3da; background: rgba(30,12,8,.62); box-shadow: 0 0 0 1px rgba(233,192,120,.5); cursor: pointer; }
   @media (orientation: landscape) and (max-height: 520px) { main { max-width: 860px; display: grid; grid-template-columns: 1fr minmax(330px, 1.15fr); grid-template-rows: 1fr auto; gap: 0 26px; align-items: center; padding-top: calc(16px + env(safe-area-inset-top)); padding-bottom: calc(14px + env(safe-area-inset-bottom)); } h1 { min-height: 0; align-self: start; padding-top: 10px; font-size: 25px; text-align: left; } nav { grid-column: 2; grid-row: 1 / 3; } .low { grid-column: 1; grid-row: 2; align-self: end; } .low p { margin-top: 0; text-align: left; } #last { margin: 0 0 12px; } }
@@ -27,11 +27,11 @@
   <h1>どちらから<br>試しますか</h1>
   <nav>
     <a href="scene/index.html"><b>物語のはじまり(40秒)</b><span>「え、何これ」と思うところがあるか</span></a>
-    <a href="land/index.html?new"><b>大地を歩く(5分)</b><span>ひっかかり・熱・地面のつなぎ目がないか</span></a>
+    <a href="land/index.html?new"><b>大地を歩く(2分)</b><span>歩いて、酔わないか。カメラを2とおり試せます</span></a>
   </nav>
   <div class="low"><button id="last" type="button">前の散歩の結果を見る</button><p>音を出して、低電力モードは切ってください。</p></div>
 </main>
-<script src="card.js?v=673db5e6"></script>
+<script src="card.js?v=a7b03b6e"></script>
 <script>
 'use strict';
 (() => {
