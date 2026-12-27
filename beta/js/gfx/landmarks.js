@@ -1644,6 +1644,7 @@ void main(){
   const layer = {
     name: 'landmarks',
     order: 5,
+    arrive: faceIn, // 先に作ってあった土地へ立った時(scene.js の adopt)
     init() {
       prog = X.program('landmark', VS, FS, { SHADOW_TAPS: 4 });
       progD = X.program('landmark-depth', VS, 'void main(){}', { DEPTH: 1 });

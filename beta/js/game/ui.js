@@ -170,7 +170,8 @@ G.ui = (() => {
     if (!busy) {
       for (let i = S.toasts.length - 1; i >= 0; i--) { S.toasts[i].t += dt; if (S.toasts[i].t > S.toasts[i].dur) S.toasts.splice(i, 1); }
       // 大見出しは1つずつ。メニューや会話の裏では進めず、戻ってから見せる
-      if (play && S.banners.length) { const b = S.banners[0]; b.t += dt; if (b.t > (S.banners.length > 2 ? Math.min(b.dur, 1.9) : b.dur)) S.banners.shift(); }
+      if (play && S.banners.length && !(G.Loading && G.Loading.shown > 0.2)) { const b = S.banners[0]; // 読み込みの画面も場所の名を出すので、下がるまで重ねない
+        if (b.hid) { b.late = (b.late || 0) + dt; if (b.late > 0.5) b.sub = ''; /* 狭い画面では、添え書きを外して名だけを出す */ if (b.late > 3) b.t = 99; } else b.t += dt; if (b.t > (S.banners.length > 2 ? Math.min(b.dur, 1.9) : b.dur)) S.banners.shift(); }
     }
     for (const c of S.chatLog) c.t += dt;
     if (S.moneyT > 0) S.moneyT -= dt;
@@ -606,6 +607,40 @@ G.ui = (() => {
     drawNotice(ctx, w, h, top, wide);
   };
 
+  // ---- 題字の置き場所: いつもの所が門の名札・立て札・左の知らせ・主人公に掛かる時は、いちばん近い空いた所へよける ----
+  const inWay = [];
+  const obstacles = (w, h) => {
+    inWay.length = 0;
+    for (const r of S.hudRects) inWay.push([r[0], r[1], r[0] + r[2], r[1] + r[3]]);
+    if (G.input.touchMode) for (const b of G.input.touchButtons) if (!b.off) inWay.push([b.x - b.r, b.y - b.r, b.x + b.r, b.y + b.r]);
+    if (G.Labels.hero) inWay.push(G.Labels.hero);
+    if (!full3d()) return;
+    if (G.gfx.plateRects) G.gfx.plateRects(inWay);
+    for (const e of G.world.entities) {
+      if (e.kind !== 'prop' || e.dead || (e.type !== 'sign' && e.type !== 'board') || G.U.dist(e.x, e.y, G.player.x, G.player.y) > 260) continue;
+      const q = G.R3D.project(e.x, e.y, e.type === 'board' ? 1.6 : 1.45), m = q ? q.scale * 20 : 0; // m: 1m が画面で何pxか
+      if (q) inWay.push([q.x - m * (e.type === 'board' ? 1 : 0.6), q.y - m * 0.55, q.x + m * (e.type === 'board' ? 1 : 0.6), q.y + m * 0.45]);
+    }
+  };
+  // b: 知らせ x,y: いつもの所(中央, 上端) half: 幅の半分 tall: 高さ。b.dx b.dy にずらす量を入れ、置けなければ false
+  const settle = (b, x, y, half, tall, w, h) => {
+    obstacles(w, h);
+    const free = (dx, dy, m) => !inWay.some(r => x + dx + half + m > r[0] && x + dx - half - m < r[2] && y + dy + tall + m > r[1] && y + dy - m < r[3]);
+    if (b.dx !== undefined && free(b.dx, b.dy, 7)) return true; // 名札は画面の上を動くので、触れる前によけ始める
+    const side = Math.max(0, Math.floor((w / 2 - half - 10) / 8)), down = Math.floor((h * 0.3) / 8);
+    let best = 1e9, X = 0, Y = 0;
+    for (const m of [18, 8]) { // まわりに広く空く所を先に探す
+      for (let j = 0; j <= down; j++) for (let i = -side; i <= side; i++) {
+        const cost = Math.abs(i) + j * 1.3;
+        if (cost < best && free(i * 8, j * 8, m)) { best = cost; X = i * 8; Y = j * 8; }
+      }
+      if (best < 1e9) break;
+    }
+    if (best === 1e9) return false;
+    b.dx = X; b.dy = Y;
+    return true;
+  };
+
   // ---- 大きな知らせ: 場所の名・レベル・クエスト。細い線と明朝の題字だけ ----
   const drawNotice = (ctx, w, h, top, wide) => {
     const b = S.banners[0];
@@ -615,7 +650,7 @@ G.ui = (() => {
     const dur = S.banners.length > 2 ? Math.min(b.dur, 1.9) : b.dur, a = T.inOut(b.t, dur, 0.45, 0.5), rise = (1 - T.ease(b.t / 0.5)) * 10;
     if (a <= 0) return;
     const boss = G.world.bossActive && !G.world.bossActive.dead, zone = b.kind === 'zone', ex = b.kind === 'ex';
-    const maxW = Math.min(wide ? w * 0.5 : w - 36, 460), cx = w / 2, col = ex ? '#e3d4ff' : C.ivory, line = ex ? C.violet : C.gold;
+    const maxW = Math.min(wide ? w * 0.5 : w - 36, 460), col = ex ? '#e3d4ff' : C.ivory, line = ex ? C.violet : C.gold;
     let size = zone ? 28 : ex ? 20 : 21; const sp = zone ? 6 : 2.5;
     while (size > 16 && T.spaced(ctx, b.title, T.font(size, 'bold', 'mincho'), sp) > maxW) size--;
     ctx.font = T.font(size, 'bold', 'mincho');
@@ -623,16 +658,23 @@ G.ui = (() => {
     // 縦画面の添え書きは、道の両わきの門札や立て札に掛からない幅で折り返す
     const subs = !b.sub ? [] : wide || T.width(ctx, b.sub, T.font(12)) <= 264 ? [b.sub] : (ctx.font = T.font(12), wrapLines(ctx, b.sub, Math.max(150, T.width(ctx, b.sub, ctx.font) * 0.56)));
     ctx.font = T.font(size, 'bold', 'mincho');
-    const half = Math.max(...lines.map(l => T.spaced(ctx, l, ctx.font, sp)), ...subs.map(l => T.width(ctx, l, T.font(12)))) / 2; // 横の画面で、左の知らせに届かない題字は、下げずにいつもの高さに出す
-    b.y = Math.max(b.y || 0, top + (boss ? wide ? 128 : 170 : wide ? 78 : 150), h * (wide ? 0.25 : 0.235), wide && (!S.toasts.length || S.colR < cx - half - 12) ? 0 : S.colEnd + size + (b.eyebrow ? 34 : 14)); // 左の列の知らせより下
-    let y = b.y + rise;
-    const A0 = ctx.globalAlpha, bh = (b.eyebrow ? 22 : 0) + lines.length * (size + 8) + (b.sub ? 13 + 17 * subs.length : 10);
-    const box = [cx - maxW * 0.44, y - size - (b.eyebrow ? 20 : 2), maxW * 0.88, bh + 6], f = focus(ctx, w, h);
-    if (a > 0.3) S.noticeBox = box; // 名札はここを避ける
-    S.noticeK = a;
+    const half = Math.max(...lines.map(l => T.spaced(ctx, l, ctx.font, sp)), ...subs.map(l => T.width(ctx, l, T.font(12)))) / 2;
+    b.y = Math.max(b.y || 0, top + (boss ? wide ? 128 : 170 : wide ? 78 : 150), h * (wide ? 0.25 : 0.235));
+    const over = size + (b.eyebrow ? 20 : 2), bh = (b.eyebrow ? 22 : 0) + lines.length * (size + 8) + (b.sub ? 13 + 17 * subs.length : 10), fits = settle(b, w / 2, b.y - over, half, bh + 2, w, h);
+    if (!fits && !zone) b.dx = b.dy = 0; // 大事な知らせは、空きが無くても出す
+    b.hid = !fits && zone; // 場所の名は、空くまで待つ(update)
+    const g = b.gx === undefined ? 1 : Math.min(1, (G.game.frameDt || 1 / 60) * 13); // よけた先へ、すべって動く
+    b.gx = (b.gx || 0) + ((b.dx || 0) - (b.gx || 0)) * g; b.gy = (b.gy || 0) + ((b.dy || 0) - (b.gy || 0)) * g;
+    const cx = w / 2 + b.gx;
+    let y = b.y + b.gy + rise;
+    const A0 = ctx.globalAlpha;
+    const box = [cx - half - 8, y - over, half * 2 + 16, bh + 6], f = focus(ctx, w, h);
+    if (a > 0.3 && !b.hid) S.noticeBox = box; // 名札はここを避ける
+    S.noticeK = b.hid ? 0 : a;
+    const on = inWay.some(r => r.plate && r.plate[0] < box[0] + box[2] - 6 && r.plate[2] > box[0] + 6 && r.plate[1] < box[1] + box[3] && r.plate[3] > box[1]); // よけきる前に名札が来たら、その間は出さない
     // 重なる札は、題字が消えるまで待つ(drawFocus)。ボタンの出ないパソコンでは、題字の方が引く
     const cover = !G.input.touchMode && f && f.inRange && f.seen && f.x < box[0] + box[2] && f.x + f.w > box[0] && f.y - 20 < box[1] + box[3] && f.y + f.h > box[1];
-    b.k = toward(b.k === undefined ? 1 : b.k, cover ? 0.12 : 1, 0.06);
+    b.k = on ? 0 : toward(b.k === undefined ? (b.hid ? 0 : 1) : b.k, b.hid ? 0 : cover ? 0.12 : 1, b.hid ? 0.2 : 0.06);
     ctx.globalAlpha = A0 * a * b.k;
     ctx.save(); // 文字の後ろだけ、ふんわり沈める
     ctx.translate(cx, y - size * 0.4 + bh * 0.25); ctx.scale(maxW * 0.62, bh * 0.9);

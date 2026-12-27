@@ -304,15 +304,43 @@ void main(){
         z1 = W.oz + (W.nz - 1) * W.R;
       for (let z = W.oz; z < z1 - 0.01; z += CH)
         for (let x = W.ox; x < x1 - 0.01; x += CH) {
+          // いちばん細かい格子の高さと、粗い格子で描いた時のずれ(m)
+          const S = LODN[0] + 1,
+            q = new Float32Array(S * S);
           let lo = 1e9,
-            hi = -1e9;
-          for (let b = 0; b <= CH; b += 1.6)
-            for (let a = 0; a <= CH; a += 1.6) {
-              const q = W.heightAt(x + a, z + b);
-              lo = Math.min(lo, q);
-              hi = Math.max(hi, q);
+            hi = -1e9,
+            steep = 0; // いちばん急な坂(高さ/横)
+          for (let j = 0; j < S; j++)
+            for (let i = 0; i < S; i++) {
+              const v = (q[j * S + i] = W.heightAt(x + (i * CH) / (S - 1), z + (j * CH) / (S - 1)));
+              lo = Math.min(lo, v);
+              hi = Math.max(hi, v);
+              if (i && j) steep = Math.max(steep, (Math.hypot(v - q[j * S + i - 1], v - q[j * S - S + i]) * (S - 1)) / CH);
             }
+          const off = LODN.map(n => {
+            const st = (S - 1) / n;
+            let e = 0;
+            if (st > 1)
+              for (let j = 0; j < S; j++)
+                for (let i = 0; i < S; i++) {
+                  const i0 = Math.min(n - 1, Math.floor(i / st)) * st,
+                    j0 = Math.min(n - 1, Math.floor(j / st)) * st,
+                    a = (i - i0) / st,
+                    b = (j - j0) / st,
+                    A = q[j0 * S + i0],
+                    B = q[j0 * S + i0 + st],
+                    C = q[(j0 + st) * S + i0],
+                    D = q[(j0 + st) * S + i0 + st];
+                  // 三角形の割り方は格子の index と同じ(右上と左下を結ぶ)
+                  e = Math.max(e, Math.abs((a + b <= 1 ? A + (B - A) * a + (C - A) * b : D + (C - D) * (1 - a) + (B - D) * (1 - b)) - q[j * S + i]));
+                }
+            return e;
+          });
+          // 水ぎわは、高さのわずかなずれでも岸の線が動く
+          if (W.D.water && lo < W.waterY + 0.4 && hi > W.waterY - 0.4) for (let l = 1; l < 3; l++) off[l] *= 6;
           chunks.push({
+            off,
+            steep,
             x,
             z,
             cx: x + CH / 2,
@@ -326,11 +354,13 @@ void main(){
       X.country.buildMesh(W.ox, W.oz, x1, z1, W.heightAt);
     },
     shadow(pass) {
-      // 岩壁や崖のある区画だけが影を落とす
-      const g = grids[1];
+      // 地面が地面に影を落とすのは、光の傾きより急な坂だけ
+      const k = X.env.keyDir,
+        tan = Math.max(0.3, (0.7 * k[1]) / Math.max(0.05, Math.hypot(k[0], k[2]))),
+        g = grids[1];
       g.n = 0;
       for (const c of chunks)
-        if (c.hi > 1.5 && g.n < 60 && pass.visible(c.cx, c.cy, c.cz, c.r)) {
+        if (c.steep > tan && c.hi > 1.5 && g.n < 60 && pass.visible(c.cx, c.cy, c.cz, c.r)) {
           const o = g.n++ * 4;
           g.inst[o] = c.x;
           g.inst[o + 1] = c.z;
@@ -352,11 +382,14 @@ void main(){
         if (X.water.warm) warm.list.push(...X.water.warm);
       } else if (warm.list.length && ++warm.t % 70 === 0) warm.list.shift()();
       gl.enable(gl.CULL_FACE);
+      const dot = (2 * Math.tan(X.camera.fov / 2)) / X.scene.canvas.height; // 1m 先での、画面の1点の幅(m)
       for (const g of grids) g.n = 0;
       for (const c of chunks) {
         if (!pass.visible(c.cx, c.cy, c.cz, c.r)) continue;
         const d = Math.hypot(c.cx - cam[0], c.cz - cam[2]),
-          lod = d < 17 || (c.hi > 1.6 && d < 34) ? 0 : d < 48 ? 1 : 2,
+          far = d < 17 || (c.hi > 1.6 && d < 34) ? 0 : d < 48 ? 1 : 2,
+          slip = 1.6 * Math.max(1.5, d - CH * 0.71) * dot, // 高さのずれが画面の 1.6 点に収まるなら、近くても粗い格子で足りる
+          lod = Math.max(far, c.off[2] < slip ? 2 : c.off[1] < slip ? 1 : 0),
           g = grids[lod],
           o = g.n++ * 4;
         g.inst[o] = c.x;

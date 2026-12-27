@@ -3,23 +3,24 @@
 // 表示は安い1枚の参照で済ませる。水面の映り込みも同じパノラマを読む。
 (() => {
   const X = G.gfx;
-  let PW = 2560, // 絵の大きさと、1コマに焼く帯の幅(256コマで一周)
+  let PW = 2560, // 絵の大きさと、1コマに焼く帯の幅(256コマで一回り)
     PH = 352,
     STRIP = 10;
   let fb = null,
     tex = [],
-    cur = 0,
-    col = 0,
+    cur = 0, // 焼いている最中の絵。もう1枚(1-cur)は一回り前に焼き上がった絵
+    col = 0, // この回に焼いた幅。真西から右と左へ交互に広げ、真東で出会う
     valid = false,
     late = false,
     lastDir = [0, 0, 0],
     lastAmt = -1,
-    fade = 1,
+    seen = 1, // 雲の出そろい(遅れて来た時に、にじむように現れる)
     progC = null,
     progS = null,
     cloudT = 0,
     passT = 0,
     passDir = new Float32Array(3),
+    from = [0, 0, 0, 0], // この回を始めた時の光の向きと雲の量
     passAmt = 0.5;
 
   // パノラマの座標: 高さは地平線ほど細かく
@@ -100,7 +101,7 @@ void main(){
 #include <sky>
 #include <skymap>
 #include <output>
-in vec3 vD; uniform sampler2D uNoise; uniform sampler2D uSkyPrev; uniform vec4 uSky; uniform float uMoonR; uniform vec2 uBow; // uBow 虹の濃さ, 中心の向き
+in vec3 vD; uniform sampler2D uNoise; uniform sampler2D uSkyNew; uniform vec4 uSky; uniform float uMoonR,uSeen; uniform vec2 uBow; // uSky.x 焼いた所まで(西0 東1) uBow 虹の濃さ, 中心の向き
 // // x:混ぜ y:星 z:月の見え w:雲あり
 vec3 stars(vec3 d){
   vec2 p=d.xz/(1.+max(d.y,0.))*95.; vec3 o=vec3(0.);
@@ -141,7 +142,8 @@ void main(){
     vec2 uv=skyUV(d), k=vec2(uv.x,d.y*.15915494); // 一周で 15回・44回とちょうど繰り返し、真西で継ぎ目を作らない
     vec2 j=vec2(textureLod(uNoise,k*15.,0.).g,textureLod(uNoise,k*15.+.5,0.).g)-.5, j2=vec2(textureLod(uNoise,k*44.,0.).g,textureLod(uNoise,k*44.+.5,0.).g)-.5;
     vec2 am=j*.020+j2*.0075; uv+=am*vec2(.159,.5/max(uv.y,.12))*smoothstep(.02,.12,uv.y); uv.y=max(uv.y,.0015);
-    vec4 cl=mix(textureLod(uSkyPrev,uv,0.),textureLod(uSkyMap,uv,0.),uSky.x);
+    // 2枚を焼きながら混ぜる。書いたばかりの所は重みが 0 なので、焼いている端は見えず、どの向きも同じ時刻の雲になる
+    float at=abs(1.-2.*fract(uv.x+.5)); vec4 cl=mix(textureLod(uSkyMap,uv,0.),textureLod(uSkyNew,uv,0.),abs(at-uSky.x)); cl.a*=uSeen;
     float a=smoothstep(.04,.80,cl.a); a=mix(cl.a,a,.7);
     if(uMoonR>1.5&&uSky.z>.5) a*=mix(.12,1.,smoothstep(1.3,3.2,length(d-uMoonDir.xyz)/(.036*uMoonR))); // 大きな月は、雲がよけて通る
     c=mix(c,cloudColor(cl,d,c),a*smoothstep(-.005,.02,d.y));
@@ -176,9 +178,9 @@ out vec3 vD; void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1., gl_VertexID==2?3.:-
     init() {
       const gl = X.gl;
       fb = gl.createFramebuffer();
-      // 3枚持つので、電話では一回り小さくする(3MB 減る)。縁は表示の時に細かく荒らすので、粗さは見えない
+      // 電話では一回り小さくする。縁は表示の時に細かく荒らすので、粗さは見えない
       [PW, PH, STRIP] = X.phone ? [2048, 320, 8] : [2560, 352, 10];
-      tex = [0, 1, 2].map(() => X.texture(null, { w: PW, h: PH, format: 'rgba8', wrap: 'repeat', wrapT: 'clamp' }));
+      tex = [0, 1].map(() => X.texture(null, { w: PW, h: PH, format: 'rgba8', wrap: 'repeat', wrapT: 'clamp' }));
       progC = X.program('cloud-pano', X.fsVS, FS_CLOUD);
       progS = X.program('sky', VS_SKY, FS_SKY);
       valid = late = false;
@@ -186,16 +188,13 @@ out vec3 vD; void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1., gl_VertexID==2?3.:-
       col = 0;
       X.shared.skyMap = tex[0];
     },
-    // GPUの準備(フレームの先頭で呼ぶ)。tex[cur]=表示中, tex[cur-1]=前回, tex[cur+1]=焼いている最中
+    // GPUの準備(フレームの先頭で呼ぶ)。水面の映り込みは、焼き上がっている tex[1-cur] を読む
     prepare(dt) {
       const e = X.env;
-      if (e.closed) {
-        X.shared.skyMap = tex[cur];
-        return;
-      }
+      X.shared.skyMap = tex[1 - cur];
+      if (e.closed) return;
       if (!progC.got || !X.bakeClouds()) {
         late = true; // シェーダを訳している途中。雲の無い空から始める
-        X.shared.skyMap = tex[cur];
         return;
       }
       cloudT = e.windPhase * 9 + 4200;
@@ -208,45 +207,45 @@ out vec3 vD; void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1., gl_VertexID==2?3.:-
       gl.disable(gl.DEPTH_TEST);
       gl.disable(gl.BLEND);
       gl.depthMask(false);
-      const begin = () => {
-        passT = cloudT;
-        passDir.set(L);
-        if (passDir[1] < 0.12) passDir[1] = 0.12;
-        passAmt = e.cloudAmt;
+      passT = cloudT;
+      passDir.set(L);
+      if (passDir[1] < 0.12) passDir[1] = 0.12;
+      passAmt = e.cloudAmt;
+      const note = () => {
+        from = [L[0], L[1], L[2], passAmt];
         col = 0;
       };
       if (!valid || jump) {
-        begin();
-        lastDir = [L[0], L[1], L[2]];
-        lastAmt = e.cloudAmt;
         drawStrip(cur, 0, PW);
-        if (X.skip) {
-          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-          gl.depthMask(true);
-          gl.enable(gl.DEPTH_TEST);
-          return;
-        }
-        valid = true;
-        fade = late ? 0 : 1; // あとから来た雲は、にじむように現れる
-        late = false;
-        col = 0;
-      } else {
-        const nx = (cur + 1) % 3;
-        drawStrip(nx, col, STRIP);
-        if (!X.skip) col += STRIP; // 描けなかった帯は、次のコマでもう一度
-        fade = Math.min(1, fade + dt / (PW / STRIP / 60));
-        if (col >= PW) {
-          cur = nx;
-          fade = 0;
-          lastDir = [passDir[0], passDir[1], passDir[2]];
+        if (!X.skip) {
+          // もう1枚も同じ絵にそろえる
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, tex[1 - cur].h);
+          gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, PW, PH);
+          lastDir = [L[0], L[1], L[2]];
           lastAmt = passAmt;
-          begin();
+          valid = true;
+          seen = late ? 0 : 1;
+          late = false;
+          note();
+        }
+      } else {
+        const n = col / STRIP,
+          at = (n >> 1) * STRIP;
+        drawStrip(cur, n & 1 ? PW - at - STRIP : at, STRIP);
+        if (!X.skip) col += STRIP; // 描けなかった帯は、次のコマでもう一度
+        seen = Math.min(1, seen + dt / 4);
+        if (col >= PW) {
+          cur = 1 - cur;
+          lastDir = from.slice(0, 3);
+          lastAmt = from[3];
+          note();
         }
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.depthMask(true);
       gl.enable(gl.DEPTH_TEST);
-      X.shared.skyMap = tex[cur];
+      X.shared.skyMap = tex[1 - cur];
     },
     drawSky(pass) {
       const gl = X.gl,
@@ -254,11 +253,12 @@ out vec3 vD; void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1., gl_VertexID==2?3.:-
       gl.depthMask(false);
       gl.depthFunc(gl.LEQUAL);
       progS.use();
-      progS.tex('uSkyPrev', fade >= 1 ? tex[cur] : tex[(cur + 2) % 3]);
+      progS.tex('uSkyNew', tex[cur]);
+      progS.set('uSeen', seen);
       progS.set('uMoonR', e.moonSize || 1);
       const sd = e.sunDir;
       progS.set('uBow', e.closed ? 0 : e.bow || 0, Math.atan2(-sd[2], -sd[0]));
-      progS.set('uSky', fade, e.stars || 0, e.moonVis || 0, e.closed ? 0 : 1);
+      progS.set('uSky', col / PW, e.stars || 0, e.moonVis || 0, e.closed ? 0 : 1);
       X.drawFS();
       gl.depthMask(true);
     },

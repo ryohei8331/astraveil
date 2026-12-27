@@ -67,13 +67,17 @@ G.Vista = (() => {
   };
   // fn の間だけ、世界と主人公と時刻を題字用に差し替える
   const borrow = fn => {
+    if (ahead) return ahead.borrow(fn);
+    return lend(world, hero, 2, 720 * (1 + cfg.dawn), fn);
+  };
+  const lend = (world, hero, day, clockT, fn) => {
     const g = G.game, W = G.world.S, keep = { ...W }, p = G.player, stack = g.modeStack, clock = { ...G.time.S };
     Object.assign(W, world);
     G.player = hero;
-    hero.facing = cfg.face; // 土地に着いた時の向き直しに負けない
+    if (!ahead) hero.facing = cfg.face; // 土地に着いた時の向き直しに負けない
     g.modeStack = ['play'];
-    G.time.S.day = 2;
-    G.time.S.t = 720 * (1 + cfg.dawn);
+    G.time.S.day = day;
+    G.time.S.t = clockT;
     try {
       return fn();
     } finally {
@@ -103,19 +107,46 @@ G.Vista = (() => {
     X.camera.override = { pos, target, fov: c.fov };
   };
 
+  // ---- 名前を書いている間の先回り ----
+  // 新しく始める人が最初に立つ町を、名前を書いている裏で先に作っておく(画面には、題字の静止画が出たまま)。
+  // 始めた時に同じ土地ならそのまま使う(scene.js の adopt)。作りかけでも、続きから進む
+  let ahead = null;
+  const START = { id: 'alba_town', x: 12, y: 14 }; // main.js の newGame と同じ所
+  const prepare = on => {
+    if (!on) {
+      if (ahead) { ahead = null; since = 0; solid = false; X.scene.forget(); } // 「戻る」: 題字の丘を作り直す
+      return;
+    }
+    // 遊んだあとに題字へ戻った時は、扉などの記録が残っているので先回りしない
+    if (ahead || !used || Object.keys(G.quests.flags).length) return;
+    const zone = G.DATA.zones[START.id], w = Math.max(...zone.map.map(r => r.length)), was = G.player;
+    const W0 = {
+      zoneId: START.id, zone, grid: zone.map.map(r => r.padEnd(w, ' ')), th: zone.map.length, tw: w,
+      entities: [], spawnRecs: [], bossActive: null, blockedExit: null, inkT: 0,
+    };
+    const p = G.Player.create('旅人');
+    G.player = was;
+    Object.assign(p, { x: (START.x + 0.5) * 32, y: (START.y + 0.5) * 32 });
+    ahead = { done: false, borrow: fn => lend(W0, p, 1, 720 * 0.3, fn) };
+    shown = 0; since = 0; solid = false; next = START.id;
+    X.scene.forget();
+    if (X.actors && X.actors.modelsFor) X.models.need(X.actors.modelsFor(zone));
+  };
+
   // 題字の画面から毎コマ呼ばれる。景色の濃さ(0 = まだ見せられない)を返す
   const draw = (ctx, w, h, dpr) => {
     if (!can()) return 0;
     const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000 || 0.016);
     last = now;
     if (!used) { used = true; if (G.weather) G.weather.set('clear', true); if (G.fx) G.fx.clear(); }
+    if (ahead && ahead.done) { X.scene.hide(); return 0; } // 作り終えたら、描かずに待つ
     t += dt;
     dt0 = shown > 0 ? dt : 1;
     try {
       if (!world) make();
       borrow(() => {
         G.world.S.animT = (G.world.S.animT || 0) + dt;
-        frame(w, h);
+        if (!ahead) frame(w, h);
         X.scene.draw(ctx, w, h, dpr, { bare: true, budget: 14 });
       });
     } catch (e) {
@@ -125,6 +156,7 @@ G.Vista = (() => {
       X.camera.override = null;
     }
     if (broken) return (shown = 0);
+    if (ahead) { if (!X.scene.busy) ahead.done = true; return 0; }
     const ready = X.ok && settled(now);
     shown = ready ? Math.min(1, shown + dt / 1.4) : 0;
     if (shown >= 1) preload();
@@ -166,8 +198,10 @@ G.Vista = (() => {
     if (!used) return;
     used = false; shown = 0; since = 0; solid = false; lifted = 0; next = null; world = hero = null;
     G.Loading.soon();
-    if (X && X.scene && X.scene.forget) X.scene.forget();
+    const same = ahead && G.world.zoneId === START.id;
+    ahead = null;
+    if (X && X.scene && X.scene.forget) same ? X.scene.adopt() : X.scene.forget();
   };
-  const api = { draw, leave, can, cfg, lift: 0, get shown() { return shown; } };
+  const api = { draw, leave, can, cfg, prepare, lift: 0, get shown() { return shown; } };
   return api;
 })();

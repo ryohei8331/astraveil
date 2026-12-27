@@ -508,10 +508,14 @@ G.Enemy = (() => {
         const tail = e.trail[e.trail.length - 1] || e;
         spawnPoisonPool(tail.x, tail.y, e.atk * 0.25);
       }
-      // 尾薙ぎ(近距離全周)
+      // 尾薙ぎ(近距離全周)。足もとの円と、立てて震わせる尾で必ず1秒前に知らせる(円は fx_game.js、尾は actors_great.js)。
+      // 離れている間は数えずに待ち、近づいたとたんに薙がない
+      const close = G.U.dist(e.x, e.y, t.x, t.y) < 90 && ratio < 0.6;
       e.sweepCd = (e.sweepCd || 6) - dt;
-      if (e.sweepCd <= 0 && G.U.dist(e.x, e.y, t.x, t.y) < 90 && ratio < 0.6) {
-        e.sweepCd = 7;
+      if (!e.sweepOn && e.sweepCd < 1.05 && (!close || e.state !== 'chase')) e.sweepCd = 1.05;
+      e.sweepOn = e.sweepCd < 1;
+      if (e.sweepCd <= 0) {
+        e.sweepCd = 7; e.sweepOn = false;
         G.fx.ring(e.x, e.y, '#a3e07e', 100, 0.5); G.fx.shake(6); G.audio.sfx('roar');
         const p = G.player;
         if (G.U.dist(e.x, e.y, p.x, p.y) < 105) {
@@ -522,6 +526,7 @@ G.Enemy = (() => {
         }
         return;
       }
+      if (e.sweepOn) return; // 尾を立てている間は、その場にとどまる(飛びかかりと重ねない)
       chaseAndLunge(e, dt, { lungeRange: 110, lungeSpd: 4.5, lungeMult: 1.4, windup: 0.8, recover: 1.05, rest: 0.6, status: G.U.chance(0.4) ? { type: 'poison', dur: 5, dps: 4 } : null });
     },
 
@@ -557,10 +562,11 @@ G.Enemy = (() => {
         G.ui.toast('黒狼が低く唸る——今度は、退かない');
         G.audio.sfx('howl');
       }
-      // 高速戦闘: 瞬間移動的なステップ + 三連撃
+      // 高速戦闘: 瞬間移動的なステップ + 三連撃。初めての夜は「値踏み」: 二連撃まで・溜めは長く・牙は浅い(退けたあとの再戦から本気)
+      const test = !e.def.shadow && !e.record && !G.quests.flags.fenreed_repelled;
       e.stepCd = (e.stepCd || 0) - dt;
       if (e.stepCd <= 0 && G.U.dist(e.x, e.y, p.x, p.y) > 130) {
-        e.stepCd = 2.2;
+        e.stepCd = test ? 3 : 2.2;
         // 影のように跳ぶ。降りる所は、体がおさまる地面だけ(崖や木の中へ入ると出られなくなる)
         const a = G.U.angTo(e.x, e.y, p.x, p.y), roomAt = (x, y) => [-1, 1].every(i => [-1, 1].every(j => !G.world.solidAtPx(x + i * e.r, y + j * e.r, e)));
         const go = [90, 120, 60, 40].find(l => roomAt(e.x + Math.cos(a) * l, e.y + Math.sin(a) * l));
@@ -571,7 +577,8 @@ G.Enemy = (() => {
           G.fx.burst(e.x, e.y, '#5a4a7a', 10, 90);
         }
       }
-      chaseAndLunge(e, dt, { lungeRange: 95, lungeSpd: 5.2, windup: 0.55, combo: e.def.shadow ? 2 : 3, comboWindup: 0.4, recover: 1.0, rest: 0.7, prowl: 0.7, lungeMult: 1.15 });
+      if (test) chaseAndLunge(e, dt, { lungeRange: 95, lungeSpd: 4.9, windup: 0.72, combo: 2, comboWindup: 0.58, recover: 1.15, rest: 0.8, prowl: 0.6, lungeMult: 0.9 });
+      else chaseAndLunge(e, dt, { lungeRange: 95, lungeSpd: 5.2, windup: 0.55, combo: e.def.shadow ? 2 : 3, comboWindup: 0.4, recover: 1.0, rest: 0.7, prowl: 0.7, lungeMult: 1.15 });
     },
 
     ghost_samurai(e, dt) { // 廟守のカガチマル

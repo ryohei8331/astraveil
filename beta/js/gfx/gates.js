@@ -315,9 +315,49 @@
     terce_town: { y: 2.62, top: 3.1, hex: '#54331f' },
     quinsia: { y: 2.62, top: 3.1, hex: '#24527a', edge: '#e6dcc4' },
   };
+  // 名札の画面での四角 [左, 上, 右, 下]。到着の題字(ui.js)が、重ならない所を探すのに使う
+  const plates = [];
+  const FAR = 22; // これより遠い名札は小さくて読めないので、数えない(m)
+  X.plateRects = out => {
+    const C = X.camera;
+    const m = C.viewProj;
+    const now = performance.now();
+    for (const q of plates) {
+      if ((C.pos[0] - q.gate.x) * q.gate.dx + (C.pos[2] - q.gate.z) * q.gate.dz > 1.4) continue; // カメラが外にいて、門ごと消えている(口のすぐ外なら、じきに現れるので数えておく)
+      if (Math.hypot(C.pos[0] - q.x, C.pos[2] - q.z) > FAR) continue;
+      let x0 = 1e9;
+      let y0 = 1e9;
+      let x1 = -1e9;
+      let y1 = -1e9;
+      for (let i = 0; i < 4; i++) {
+        const a = i & 1 ? q.w : -q.w;
+        const x = q.x + q.ax * a;
+        const y = q.y + (i & 2 ? q.h : -q.h);
+        const z = q.z + q.az * a;
+        const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+        if (w < 0.3) continue;
+        const sx = (((m[0] * x + m[4] * y + m[8] * z + m[12]) / w) * 0.5 + 0.5) * C.w;
+        const sy = (0.5 - ((m[1] * x + m[5] * y + m[9] * z + m[13]) / w) * 0.5) * C.h;
+        x0 = Math.min(x0, sx);
+        x1 = Math.max(x1, sx);
+        y0 = Math.min(y0, sy);
+        y1 = Math.max(y1, sy);
+      }
+      // 見回している間は、すぐ先(0.25秒)に来る所までふくめる
+      const was = q.was;
+      const s = was ? (now - was[4]) / 1000 : 0;
+      const go = i => (s > 0.004 && s < 0.2 ? Math.max(-90, Math.min(90, (([x0, y0, x1, y1][i] - was[i]) / s) * 0.25)) : 0);
+      const r = [x0 + Math.min(0, go(0)), y0 + Math.min(0, go(1)), x1 + Math.max(0, go(2)), y1 + Math.max(0, go(3))];
+      r.plate = [x0, y0, x1, y1];
+      q.was = [x0, y0, x1, y1, now];
+      if (r[2] > 0 && r[0] < C.w && r[3] > 0 && r[1] < C.h) out.push(r);
+    }
+    return out;
+  };
   PR.site((zone, api) => {
     const g = G.world.S;
     const zid = G.world.zoneId;
+    plates.length = 0;
     for (const e of zone.exits || []) {
       const dx = e.x <= 0 && e.h >= e.w ? -1 : e.x + e.w >= g.tw && e.h >= e.w ? 1 : 0;
       const dz = dx ? 0 : e.y <= 0 ? -1 : 1;
@@ -346,6 +386,8 @@
         }
         q = st === 'arch' ? { ...ARCH[zid], w: 2.1 } : GATES[st](api, B, w, at, zone);
         B.at(0, 0, st === 'arch' ? 0.1 : 0.12, 0, () => plate(B, e.to, q.y, q));
+        const wide = q.w || 2.3;
+        plates.push({ x, y: y + q.y, z, ax: c, az: -s, w: wide / 2 + 0.12, h: wide / 8 + 0.12, gate: plane });
         if (!open) closed(B, e, w);
       });
       if (st !== 'arch') {

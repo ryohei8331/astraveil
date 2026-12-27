@@ -28,6 +28,9 @@
   let progI = null;
   let progR = null;
   let progRD = null;
+  let rkAll = null; // 岩の形
+  let rkTab = null; // それを入れた表
+  let rkMesh = null;
   let progF = null;
   let geo = new Map();
   let kinds = [];
@@ -194,12 +197,13 @@ void main(){
 }`;
 
   // ---- 岩 ----
+  const PEB = 13; // 形の表の中の、小石の番目(岩と同じ形を、土の色で塗る)
   const VS_R = `
 #include <frame>
 #include <util>
 #include <cut>
-in vec3 aPos; in vec4 aNrm; in vec4 iA; in vec4 iB; out vec3 vP; out vec4 vN; out vec3 vL; out vec2 vI;
-void main(){ vec3 p=aPos*iA.w; float c=iB.x,s=iB.y; p=vec3(p.x*c+p.z*s,p.y,-p.x*s+p.z*c); vN=vec4(aNrm.x*c+aNrm.z*s,aNrm.y,-aNrm.x*s+aNrm.z*c,aNrm.w); vP=vec3(iA.x,iA.z,iA.y)+p; vL=p; vI=iB.zw;
+in vec4 iA; in vec4 iB; out vec3 vP; out vec4 vN; out vec3 vL; out vec3 vI; uniform highp sampler2D uRocks; // 1つの形=2行(位置と陰, 向き)、横に頂点
+void main(){ int k=int(iB.z); vec4 aPos=texelFetch(uRocks,ivec2(gl_VertexID,k*2),0), aNrm=vec4(texelFetch(uRocks,ivec2(gl_VertexID,k*2+1),0).xyz,aPos.w); vec3 p=aPos.xyz*iA.w; float c=iB.x,s=iB.y; p=vec3(p.x*c+p.z*s,p.y,-p.x*s+p.z*c); vN=vec4(aNrm.x*c+aNrm.z*s,aNrm.y,-aNrm.x*s+aNrm.z*c,aNrm.w); vP=vec3(iA.x,iA.z,iA.y)+p; vL=p; vI=vec3(fract(iB.z)*1.01,iB.w,step(${PEB}.,iB.z));
 #ifdef DEPTH
   gl_Position=uShadowVP*vec4(vP,1.);
 #else
@@ -213,9 +217,9 @@ void main(){ vec3 p=aPos*iA.w; float c=iB.x,s=iB.y; p=vec3(p.x*c+p.z*s,p.y,-p.x*
 #include <ground>
 #include <dissolve>
 #include <output>
-uniform highp sampler2DArray uDetail; uniform float uPeb; uniform vec4 uVein; uniform vec3 uVeinB; in vec3 vP; in vec4 vN; in vec3 vL; in vec2 vI;
+uniform highp sampler2DArray uDetail; uniform vec4 uVein; uniform vec3 uVeinB; in vec3 vP; in vec4 vN; in vec3 vL; in vec3 vI;
 void main(){
-  dissolve(vP);
+  dissolve(vP); float peb=vI.z;
   vec3 N=normalize(vN.xyz), V=normalize(uCamPos-vP), q=vP+vI.y*7.; float sc=.24, nk=1.-smoothstep(9.,26.,distance(vP,uCamPos));
   // 三面投影。面の向きでなめらかに混ぜる
   vec3 w=pow(abs(N),vec3(5.)); w/=w.x+w.y+w.z;
@@ -224,11 +228,11 @@ void main(){
   if(nk>.01){ bool ax=w.x>w.z; vec4 f=w.y>.5?texture(uDetail,vec3(q.xz*sc*3.9,2.)):ax?texture(uDetail,vec3(q.zy*sc*3.9,2.)):texture(uDetail,vec3(q.xy*sc*3.9,2.)); vec2 g=(f.xy*2.-1.)*nk*.55; e+=w.y>.5?vec3(g.x,0.,g.y):ax?vec3(0.,g.y,g.x):vec3(g.x,g.y,0.); fb=mix(1.,.74+.56*f.b,nk); }
   N=normalize(N+e*.62);
   float st=texture(uNoise,vec2(vP.y*.11+vI.y,vP.x*.006+vP.z*.005)).g;
-  vec3 base=mix(uRock.rgb,uSoil.rgb*.9,uPeb*.7); vec3 c=base*(.52+.70*d.a)*(.62+.56*d.b)*fb*(.78+.44*st)*mix(vec3(.90,.96,1.05),vec3(1.10,1.0,.88),vI.x);
-  float n=texture(uNoise,vP.xz*.55+vP.y*.3).g; float mo=smoothstep(.46,.84,N.y*.8+(n-.5)*1.1+.08)*uGrassA.w*(1.-uPeb); vec3 gt=groundTint(vP.xz,0.); c=mix(c,gt*(.42+.65*d.b),mo*.82);
+  vec3 base=mix(uRock.rgb,uSoil.rgb*.9,peb*.7); vec3 c=base*(.52+.70*d.a)*(.62+.56*d.b)*fb*(.78+.44*st)*mix(vec3(.90,.96,1.05),vec3(1.10,1.0,.88),vI.x);
+  float n=texture(uNoise,vP.xz*.55+vP.y*.3).g; float mo=smoothstep(.46,.84,N.y*.8+(n-.5)*1.1+.08)*uGrassA.w*(1.-peb); vec3 gt=groundTint(vP.xz,0.); c=mix(c,gt*(.42+.65*d.b),mo*.82);
   float gr=vP.y-textureLod(uHeightMap,mapUV(vP.xz),0.).r, ct=mapInside(mapUV(vP.xz));
   c=snowOn(c,N.y,d.b); Surface s=surface(c,N); s.ao=vN.w*mix(.78,1.,d.b)*mix(1.,smoothstep(-.12,.38,gr)*.5+.5,ct); s.gloss=.14*(1.-mo); s.rim=.2;
-  if(uVein.a>.5&&uPeb<.5){ // 鉱脈: 割れ目の奥でともる光
+  if(uVein.a>.5&&peb<.5){ // 鉱脈: 割れ目の奥でともる光
     vec2 vq=vec2(dot(vP,vec3(.71,.12,.43)),vP.y*.8+dot(vP,vec3(.21,.0,-.35)))*.085+vI.y; float v0=texture(uNoise,vq).r*.72+texture(uNoise,vq*1.7+.2).g*.28, v1=texture(uNoise,vq*.55+.4).r; float ve=smoothstep(.007,.0015,abs(v0-.5))*smoothstep(.50,.58,v1)*(1.-mo), ha=smoothstep(.04,.0,abs(v0-.5))*smoothstep(.50,.60,v1)*(1.-mo);
     vec3 hc=mix(uVein.rgb,uVeinB,smoothstep(.45,.55,texture(uNoise,vP.xz*.013).r)); s.emissive=hc*(ve*(1.1+1.7*uMisc.x)+ha*(.05+.20*uMisc.x))*(.75+.25*sin(uTime*.9+vI.y*40.+vP.y)); s.albedo=mix(s.albedo,hc*.6,ve); }
   outColor=encodeColor(applyFog(shade(s,vP,V),vP),1.);
@@ -475,6 +479,21 @@ void main(){ vec3 c=vC.rgb; float a=1.; if(vC.a>.5){ vec4 t=texture(uLeaf,vT); f
         [3, 0.98],
       ].map(([s, f]) => TG.rock(s, 1, f));
       layer.rkW = [2, 1].map(q => [7, 8].map(s => TG.rock(s, q, 1.16)));
+      // 頂点の並びは割った回数が同じならどの形も同じなので、形を表に入れて選べば、細かい形と粗い形の2回の命令で描ける
+      const all = [...layer.rk, ...layer.rkL, ...layer.rkW[0], ...layer.rkW[1], layer.rk[4]];
+      const tw = Math.max(...all.map(g => g.pos.length / 3));
+      const T = new Float32Array(tw * all.length * 8);
+      all.forEach((g, i) => {
+        for (let k = 0; k < g.pos.length / 3; k++)
+          for (let a = 0; a < 3; a++) {
+            T[(i * 2 * tw + k) * 4 + a] = g.pos[k * 3 + a];
+            T[(i * 2 * tw + tw + k) * 4 + a] = g.nrm[k * 4 + a] / 127;
+            T[(i * 2 * tw + k) * 4 + 3] = g.nrm[k * 4 + 3] / 127;
+          }
+      });
+      rkAll = all;
+      rkTab = X.texture(T, { w: tw, h: all.length * 2, format: 'rgba16f_f', filter: 'nearest' });
+      rkMesh = null;
     },
 
     // ---- 配置 ----
@@ -1026,33 +1045,37 @@ void main(){ vec3 c=vC.rgb; float a=1.; if(vC.a>.5){ vec4 t=texture(uLeaf,vT); f
       });
       // 岩
       for (const s of flowers) s.mesh.dispose();
-      for (const s of rocks) {
-        s.mesh.dispose();
-        if (s.shm) s.shm.dispose();
-      }
       flowers = [];
       rocks = [];
-      const rk = (shape, arr, cap, max, sh, min = 0, peb = 0) => {
+      if (!rkMesh || rkMesh[0].dead) {
+        const make = (g, cap) => {
+          const m = X.mesh({ count: g.index.length, index: g.index, instances: inst(cap), instanceCount: 0 });
+          m.buf = new Float32Array(cap * 8);
+          return m;
+        };
+        rkMesh = [make(layer.rk[0], 480), make(layer.rk[3], 1800), make(layer.rk[3], 480)]; // 細かい形・粗い形・影
+      }
+      // shape: 形の番目
+      const rk = (shape, arr, cap, max, sh, min = 0) => {
         if (!arr.length) return;
-        const sc = X.scatter(new Float32Array(arr), 8, 8, cap);
-        const at = { aPos: { data: shape.pos, size: 3 }, aNrm: { data: shape.nrm, size: 4, norm: true } };
-        sc.mesh = X.mesh({ attributes: at, index: shape.index, instances: inst(sc.cap), instanceCount: 0 });
-        if (sh)
-          sc.shm = X.mesh({ share: sc.mesh, attributes: at, index: shape.index, instances: inst(sc.cap), instanceCount: 0 });
+        const a = new Float32Array(arr);
+        for (let i = 6; i < a.length; i += 8) a[i] = shape + a[i] * 0.99;
+        const sc = X.scatter(a, 8, 8, cap);
+        sc.fine = rkAll[shape].index.length === layer.rk[0].index.length ? 0 : 1;
+        sc.sh = sh;
         sc.max = max;
         sc.min = min;
-        sc.peb = peb;
         rocks.push(sc);
       };
       D.rock.forEach((a, i) => {
-        if (i > 2) return rk(layer.rk[i], a, 160, 34, false);
-        rk(layer.rk[i], a, 50, 13, false, 0.001);
-        rk(layer.rkL[i], a, 160, 80, true, 13);
+        if (i > 2) return rk(i, a, 160, 34, false);
+        rk(i, a, 50, 13, false, 0.001);
+        rk(6 + i, a, 160, 80, true, 13);
       });
-      rk(layer.rk[4], D.peb, 260, 11, false, 0, 1);
+      rk(PEB, D.peb, 260, 11, false);
       D.wallR.forEach((a, i) => {
-        rk(layer.rkW[0][i], a, 60, 11, false, 0.001);
-        rk(layer.rkW[1][i], a, 330, 70, false, 11);
+        rk(9 + i, a, 60, 11, false, 0.001);
+        rk(11 + i, a, 330, 70, false, 11);
       });
       yield null;
       D.F.forEach((a, i) => {
@@ -1186,7 +1209,7 @@ void main(){ vec3 c=vC.rgb; float a=1.; if(vC.a>.5){ vec4 t=texture(uLeaf,vT); f
         const HH = q.g0.s.height * 0.5;
         const D0 = 13 * tq * q.k * wood;
         const D1 = 33 * tq * q.k * wood;
-        const DM = q.tree ? 1e9 : (q.name === 'coralb' ? 30 : q.g1 ? 42 : 24) * tq;
+        const DM = q.tree ? 1e9 : Math.max((q.name === 'coralb' ? 30 : q.g1 ? 42 : 24) * tq, q.g1 ? 20 : 12); // 混んでも、目の前の茂みは消さない
         for (let i = 0; i < q.n; i++) {
           const o = i * 8;
           const x = a[o];
@@ -1219,6 +1242,21 @@ void main(){ vec3 c=vC.rgb; float a=1.; if(vC.a>.5){ vec4 t=texture(uLeaf,vT); f
       }
       list.sort((p, q) => p.near - q.near);
       return [list, ni];
+    },
+    // 岩をまとめて1回で描く。pick(群れ) が r.out に入れた数を返す
+    rocks(k, pick) {
+      const m = rkMesh && rkMesh[k];
+      if (!m) return;
+      let n = 0;
+      for (const r of rocks) {
+        const c = Math.min(pick(r), m.buf.length / 8 - n);
+        if (c <= 0) continue;
+        m.buf.set(r.out.subarray(0, c * 8), n * 8);
+        n += c;
+      }
+      if (!n) return;
+      m.update('iA', m.buf, n * 8);
+      m.draw(n);
     },
     shadow(pass) {
       const F = X.frame;
@@ -1259,13 +1297,8 @@ void main(){ vec3 c=vC.rgb; float a=1.; if(vC.a>.5){ vec4 t=texture(uLeaf,vT); f
         g.mesh.draw(g.sn);
       }
       progRD.use();
-      for (const r of rocks) {
-        if (!r.shm) continue;
-        const n = r.gather(pass, 40, 1.5);
-        if (!n) continue;
-        r.shm.update('iA', r.out, n * 8);
-        r.shm.draw(n);
-      }
+      progRD.tex('uRocks', rkTab);
+      this.rocks(2, r => (r.sh ? r.gather(pass, 40, 1.5) : 0));
     },
     draw(pass) {
       const gl = X.gl;
@@ -1287,14 +1320,9 @@ void main(){ vec3 c=vC.rgb; float a=1.; if(vC.a>.5){ vec4 t=texture(uLeaf,vT); f
       const va = vn ? X.lin(vn[0]) : [0, 0, 0];
       progR.set('uVein', va[0], va[1], va[2], vn ? 1 : 0);
       progR.set('uVeinB', vn ? X.lin(vn[1]) : [0, 0, 0]);
-      let pk = -1;
-      for (const r of rocks) {
-        const n = r.min ? r.gather(pass, r.max, 1.5, r.min < 0.01 ? -1 : r.min, true) : r.gather(pass, r.max * pass.q.reach, 1);
-        if (!n) continue;
-        if (pk !== r.peb) progR.set('uPeb', (pk = r.peb));
-        r.mesh.update('iA', r.out, n * 8);
-        r.mesh.draw(n);
-      }
+      progR.tex('uRocks', rkTab);
+      for (const f of [0, 1])
+        this.rocks(f, r => (r.fine !== f ? 0 : r.min ? r.gather(pass, r.max, 1.5, r.min < 0.01 ? -1 : r.min, true) : r.gather(pass, r.max * pass.q.reach, 1)));
       gl.disable(gl.CULL_FACE);
       if (atc) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       progLeaf.use();
@@ -1310,7 +1338,7 @@ void main(){ vec3 c=vC.rgb; float a=1.; if(vC.a>.5){ vec4 t=texture(uLeaf,vT); f
         progF.tex('uLeaf', atlas);
         progF.set('uFG', (W.bio.glow || 0) * (0.12 + X.env.night));
         for (const f of flowers) {
-          const n = f.gather(pass, 33 * pass.q.reach, 1);
+          const n = f.gather(pass, Math.max(18, 33 * pass.q.reach), 1);
           if (!n) continue;
           f.mesh.update('iA', f.out, n * 12);
           f.mesh.draw(n);

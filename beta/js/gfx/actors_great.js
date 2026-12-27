@@ -96,13 +96,11 @@
         a.play('roar');
         s.st = e.state;
       }
-      // 尾薙ぎ: 6〜7秒ごと。0 になる手前で尾を立てて震わせ、数字が巻き戻った瞬間に振る
+      // 尾薙ぎ: 6〜7秒ごと。1秒前から尾を立てて震わせ、数字が巻き戻った瞬間に振る
       const cd = e.sweepCd;
       if (cd !== undefined && ratio < 0.6) {
-        const p = G.player;
-        const near = p && Math.hypot(p.x - e.x, p.y - e.y) < 115;
-        if (s.sw !== undefined && cd > s.sw + 2) a.sweep();
-        else if (cd < 0.55 && near && !busy(a) && !a.playing('tell') && !a.playing('sweep')) a.play('tell', { dur: 0.7 });
+        if (s.sw !== undefined && cd > s.sw + 4) a.sweep();
+        else if (e.sweepOn && !busy(a) && !a.playing('tell') && !a.playing('sweep')) a.play('tell', { dur: cd + 0.12 });
       }
       s.sw = cd;
       lunges(I, e, s);

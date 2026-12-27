@@ -254,6 +254,7 @@
   X.soft = false;
   X.hold = false; // 最初に要る物を頼み終えるまで、あとからでもよい物を始めない
   X.WIDE = 2; // 待たせている間に並べておく本数。4 にすると、先に要る焼き物が後の物と分け合って遅れた(WebKit で実測)
+  X.wide = 2; // いまの本数(scene.js が決める)
   X.haste = false; // 幕の裏: 止まってもよいので、とにかく急ぐ
   let calmT = 0,
     calmMs = 220;
@@ -317,6 +318,22 @@
       compile(p);
       fly++;
     }
+  };
+  // 題字の間、GPU に何も尋ねられない時(calm)のための送り方。終わったかは尋ねず、渡してからの時間で見当をつけて、列を空けない。
+  // 受け取りは、尋ねてよくなってから pump がする
+  X.feed = () => {
+    if (!X.gl || X.lost || X.hold || !X.caps.parallel || !asked.length) return;
+    const now = performance.now();
+    let fly = 0,
+      out = 0;
+    for (const p of programs) {
+      if (!p.h || !pend(p)) continue;
+      out++;
+      if (now - p.sent < 900) fly++;
+    }
+    if (fly >= X.wide || out >= 8) return;
+    const p = asked.shift();
+    if (!p.h && pend(p)) compile(p);
   };
   // まだ訳し終えていない、頼まれた本数(あとからでもよい物は数えない)
   Object.defineProperty(X, 'waiting', {

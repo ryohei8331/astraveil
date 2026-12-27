@@ -179,6 +179,7 @@ G.Boss = (() => {
     e.state = 'chase';
     e.stateT = 0;
     e.combo = 0;
+    if (e.sweepOn) { e.sweepOn = false; e.sweepCd = 2.5; } // 立てかけた尾も下ろす
     G.fx.hitstop(0.1);
     G.fx.shake(8);
     G.fx.ring(e.x, e.y, '#ffe2a0', 70, 0.5);

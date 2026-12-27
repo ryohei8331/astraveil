@@ -6,11 +6,12 @@ G.title = (() => {
   const S = { step: 'main', page: 0, t: 0, tip: null, connecting: 0, pendingName: '', stepT: 0, was: '', deadT: 0 };
 
   const CONNECT = 1; // 接続の演出(秒)
+  const COVER = 0.35; // うち、画面を覆うまで
 
   const btn = (ctx, x, y, w, h, label, fn, o = {}) => T.button(ctx, x, y, w, h, { label, fn, kind: 'ghost', size: 14, r: Math.min(12, h / 2), ...o });
 
   const startNewGame = name => {
-    S.step = 'connecting'; S.connecting = 0;
+    S.step = 'connecting'; S.connecting = 0; S.tick = performance.now();
     S.pendingName = name || G.save.NAMELESS; // 名前は、あとからメニューの「設定」で変えられる
     S.tip = G.Loading.tip(1);
     G.audio.sfx('warp');
@@ -102,6 +103,7 @@ G.title = (() => {
     if (seen < 1) { ctx.globalAlpha = 1 - T.ease(seen); still(ctx, w, h); ctx.globalAlpha = 1; }
     if (S.step === 'connecting') { connecting(ctx, w, h, rdt); return; }
     const over = G.game.mode; // 上に開いている画面
+    if (G.Vista.prepare) G.Vista.prepare(S.step === 'name');
     veil(ctx, w, h, wide, S.step !== 'main' || over !== 'title');
     if (over === 'menu' || over === 'board') return; // 遊び方やお知らせの後ろには、景色だけ
     if (S.step === 'main') { drawMain(ctx, w, h, wide, dpr); return; }
@@ -115,9 +117,10 @@ G.title = (() => {
       const F = G.NameField, y0 = wide ? topY + 58 : Math.max(topY + 96, h * 0.24), name = F.value;
       heading(ctx, '開拓者の名前', w / 2, y0 - 30);
       F.at(ctx, bx, y0, bw);
-      const by = y0 + F.H + 14, half = wide ? (bw - 8) / 2 : bw;
-      btn(ctx, bx, by, half, 50, name ? `「${name}」ではじめる` : 'この名前ではじめる', name ? () => startNewGame(name) : null, { kind: 'main', size: 15, pad: 10, off: !name });
-      btn(ctx, wide ? bx + half + 8 : bx, wide ? by : by + 58, half, 50, '名前はあとで決める', () => startNewGame(''), { kind: 'plain', size: 14, pad: 10 });
+      // 横に並べる時は、10文字の名前がそのまま入る幅を「はじめる」に渡す
+      const by = y0 + F.H + 14, row = wide ? Math.min(520, w - si.left - si.right - 24) : bw, rx = w / 2 - row / 2, main = wide ? Math.round((row - 8) * 0.6) : bw;
+      btn(ctx, rx, by, main, 50, name ? `「${name}」ではじめる` : 'この名前ではじめる', name ? () => startNewGame(name) : null, { kind: 'main', size: 15, pad: 10, off: !name });
+      btn(ctx, wide ? rx + main + 8 : rx, wide ? by : by + 58, wide ? row - main - 8 : bw, 50, '名前はあとで決める', () => startNewGame(''), { kind: 'plain', size: 14, pad: 10 });
       T.text(ctx, `${F.MAX}文字まで。あとからメニューの「設定」で変えられる`, w / 2, by + (wide ? 72 : 130), { size: 12, align: 'center', color: C.dim, max: w - 24 });
       back();
     }
@@ -175,15 +178,15 @@ G.title = (() => {
 
   // 接続の演出。終わったらそのまま読み込みの画面へ続く
   const connecting = (ctx, w, h, rdt) => {
-    S.connecting += rdt;
-    const phases = ['ワールドサーバーに接続中', 'アバターを構築中'];
-    G.Loading.paint(ctx, w, h, {
-      a: T.ease(S.stepT / 0.35), zone: 'alba_town', k: Math.min(0.3, S.connecting / CONNECT * 0.3), tip: S.tip,
-      note: phases[Math.min(1, Math.floor(S.connecting / CONNECT * 2))],
-    });
-    if (S.connecting < CONNECT) return;
+    // 初めての支度で画面が止まることがあるので、実際に過ぎた時間で進める
+    const now = performance.now();
+    S.connecting = Math.min(CONNECT, S.connecting + Math.max(rdt, (now - S.tick) / 1000));
+    S.tick = now;
+    G.Loading.paint(ctx, w, h, { a: T.ease(S.connecting / COVER), zone: 'alba_town', k: S.connecting / CONNECT * 0.3, tip: S.tip, note: G.Loading.GREET[0] });
+    if (S.connecting < COVER + 0.05) return;
+    // 画面が覆われたら、もう始めてしまう。接続の言葉は、読み込みの画面が続きを出す(支度は、そのぶん早く済む)
     S.step = 'main';
-    G.Loading.hand(0.3, S.tip); // 線は戻さずに、読み込みへ引き継ぐ
+    G.Loading.hand(S.connecting / CONNECT * 0.3, S.tip, CONNECT - S.connecting); // 線は戻さずに、読み込みへ引き継ぐ
     G.game.newGame(S.pendingName);
   };
 

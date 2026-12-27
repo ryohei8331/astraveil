@@ -633,9 +633,9 @@ out vec2 vG; // 目: 光の点の場所
 // 表情: 口の端・ほお・下まぶた・眉を、目からの位置だけを頼りに少し動かす
 vec3 express(vec3 p, float k){
   vec4 e = uFx[4]; vec3 q = (p-uFx[5].xyz)*k; float a = abs(q.x), f = smoothstep(-34.,-4.,q.z); if(f<=0.) return p;
-  float c = exp(-((a-24.)*(a-24.)+(q.y+63.)*(q.y+63.))/170.), b = exp(-(a-42.)*(a-42.)/300.-(q.y+32.)*(q.y+32.)/220.),
+  float c = exp(-((a-21.)*(a-21.)+(q.y+63.)*(q.y+63.))/150.), b = exp(-(a-42.)*(a-42.)/300.-(q.y+32.)*(q.y+32.)/220.),
     u = exp(-(a-31.5)*(a-31.5)/230.-(q.y+9.)*(q.y+9.)/20.), w = exp(-(a-31.)*(a-31.)/620.-(q.y-22.)*(q.y-22.)/90.), l = exp(-a*a/420.-(q.y+63.)*(q.y+63.)/150.);
-  vec3 d = vec3(2.0*c*e.y+(e.w>0.?1.6:2.2)*c*e.w, (3.2*c+2.0*b+1.4*u)*e.y+2.4*w*e.z, 1.3*b*e.y-.8*c*e.y+1.3*l*max(-e.w,0.));
+  vec3 d = vec3(1.0*c*e.y+(e.w>0.?1.4:2.0)*c*e.w, (2.6*c+1.6*b+.9*u)*e.y+2.4*w*e.z, 1.1*b*e.y-.5*c*e.y+1.3*l*max(-e.w,0.)); // 笑みは小さく。口の端を頬まで引かない
   d.x *= q.x<0.?-1.:1.; return p+d*f/k;
 }
 out vec3 vPos; out vec3 vNrm; out vec2 vUv; out vec4 vTint; out vec4 vMat; out float vAo; out float vTr; out vec4 vHair; // vHair: 髪の帯の流れの向き(w=1 が帯。tools/kit/strips.js)
@@ -658,7 +658,7 @@ void main(){
     vec3 L = lightFrom(vPos,Z), H = normalize(L+normalize(uCamPos-vPos)); float R = uFx[6].w; vec2 g = vec2(dot(H,X),dot(H,Y))*R*1.1; g.y = max(g.y,R*.16); vG = g*min(1.,R*.46/max(length(g),1e-3));
     int h = int(uFx[4].x)*3; vec3 up = normalize(vec3(uBones[h].y,uBones[h+1].y,uBones[h+2].y)); 
     vF = vec4(q.xy, -(q.x*dot(L,X)+q.y*dot(L,Y))/R, dot(vPos-atM(c),up)*mm/length(vec3(mX.y,mY.y,mZ.y)));
-  } else if(s==1&&uFx[5].w>0.){ vTr = 2.; vec3 q = (p-uFx[5].xyz)*mm; vF.x = smoothstep(70.,80.,abs(q.x))*smoothstep(-44.,-30.,q.y)*smoothstep(32.,20.,q.y); vF.y = smoothstep(8.,13.,q.y)*smoothstep(44.,38.,q.y)*smoothstep(-34.,-28.,q.z); }
+  } else if(s==1&&uFx[5].w>0.){ vTr = 2.; vec3 q = (p-uFx[5].xyz)*mm; vF.x = smoothstep(70.,80.,abs(q.x))*smoothstep(-44.,-30.,q.y)*smoothstep(32.,20.,q.y); vF.y = smoothstep(8.,13.,q.y)*smoothstep(44.,38.,q.y)*smoothstep(-34.,-28.,q.z); vF.z = smoothstep(-3.,1.,q.y)*smoothstep(15.,10.,q.y)*smoothstep(-34.,-28.,q.z)*smoothstep(10.,14.,abs(q.x)); }
   vec3 t = aCol.rgb*aCol.rgb*2.;
   vTint = vec4(s==0?vec3(1.):uPal[s].rgb, 1.);
   if(uTexOn<.5&&!strip) vTint.rgb *= t;
@@ -684,7 +684,7 @@ vec3 skin(Surface s, vec3 P, vec3 V, vec3 G, float sh, float ear){
   vec3 N = s.normal, L = uKeyDir.xyz, S = normalize(N+G), D;
   vec3 K = calm(uKeyCol.rgb)*.50, T = talkLamp(P,D); // 目は色つきの光に慣れる。肌の色が日や月の色に負けないよう、光の色を弱める
   vec3 key = K*wrapRed(N,S,L)*mix(vec3(sh),vec3(sqrt(sh)),vec3(.6,.12,0.));
-  vec3 A = calm(ambient(S))*vec3(1.06,.97,.91)+calm(uKeyCol.rgb)*uAmbDn.w*sat(.55-S.y*.6)*(.35+.65*sh)*.8;
+  vec3 A = calm(ambient(S))*vec3(1.34,1.14,.99)+calm(uKeyCol.rgb)*uAmbDn.w*sat(.55-S.y*.6)*(.35+.65*sh)*.8;
   vec3 ao = pow(vec3(max(s.ao,.02)),vec3(.62,.86,.96)); // くぼみは赤く沈む
   vec3 lamp = pale(lampLight(P,S,.5)+lampBaked(P,S,.55),.3)*.75;
   float day = luma(key+lamp)*max(uMisc.z,.5); vec3 tk = T*wrapRed(N,S,D)/(1.+2.2*day);
@@ -698,21 +698,22 @@ vec3 skin(Surface s, vec3 P, vec3 V, vec3 G, float sh, float ear){
   return c+s.emissive;
 }
 // 目: 上まぶたの影、瞳のふちの暗い輪、奥行き、光の来る方へ動くひとつの光の点、下のうるみ。夜に光って見えないよう、まわりの明るさに合わせる
-vec3 eyeball(Surface s, vec3 P, vec3 V, vec3 G, float sh, vec4 e, vec2 g, bool iris){
+vec3 eyeball(Surface s, vec3 P, vec3 V, vec3 G, float sh, vec4 e, vec2 g, bool iris, float far){
   float R = uFx[6].w, r = length(e.xy), lid = smoothstep(-2.5,6.,e.w); vec3 D, T = talkLamp(P,D), K = calm(uKeyCol.rgb)*.46, a = s.albedo;
   if(iris){
-    a = pale(a,.12)*(1.-.65*smoothstep(.66,.98,r/R))*mix(1.,.42,lid*.85);
-    a *= .82+.70*max(e.z,0.)*smoothstep(.32,.62,r/R); // 光は瞳を通って、反対の側の底を明るくする
+    float q = r/R; a = (pale(a,.10)+.012)*(1.-.40*smoothstep(.78,1.,q))*mix(1.,.60,lid*.8); // 影の中でも、瞳の色が黒くつぶれないように
+    a *= .84+(.95*max(e.z,0.)+.55*smoothstep(.25,-.75,e.w/R))*smoothstep(.34,.60,q)*smoothstep(1.02,.80,q); // 光は瞳を通って、反対の側と底を明るくする
   } else {
-    a = min(a,vec3(1.))*vec3(.74,.70,.67)*mix(vec3(1.),vec3(.36,.30,.31),lid*.85)*(1.-.40*exp(-max(r-R,0.)*.9));
-    a *= mix(vec3(1.),vec3(.80,.60,.56),smoothstep(R+1.,R+6.,abs(e.x))*.7);
+    a = min(a,vec3(1.))*vec3(1.02,.99,.97)*mix(vec3(1.),vec3(.60,.53,.54),lid*.75)*(1.-.22*exp(-max(r-R,0.)*1.1));
+    a *= mix(vec3(1.),vec3(.90,.74,.71),smoothstep(R+3.,R+9.,abs(e.x))*.6); // 目じり・目がしらの赤み。黒いくさびに見えるほど暗くしない
   }
+  a *= mix(1.,iris?.90:1.12,far)*(1.-.80*far*smoothstep(1.2,4.2,e.w)); // 小さく写る時は、上まぶたのきわを太く暗く
   float ao = mix(1.,s.ao,.55);
   vec3 B = K*sh*sat((dot(G,uKeyDir.xyz)+.5)/1.5)+calm(ambient(G))*.85+pale(lampLight(P,G,.5)+lampBaked(P,G,.55),.3)*.6; B += T*sat((dot(G,D)+.5)/1.5)/(1.+2.2*luma(K)*sh);
   vec3 c = a*B*ao;
   float ex = max(uMisc.z,.5), lm = sat(luma(B)*ex*1.25);
-  vec2 d = (e.xy-g)*vec2(1.,1.12); float dot1 = smoothstep(R*.25,R*.07,length(d));
-  c += mix(vec3(1.),pale(B,.4)/max(luma(B),1e-3),.5)*(dot1*.62*lm+(iris?.0:.10)*smoothstep(-2.5,-5.5,e.w)*lm)/ex*mix(1.,ao,.5);
+  vec2 d = (e.xy-g)*vec2(1.,1.12); float dot1 = smoothstep(R*.27,R*.10,length(d));
+  c += mix(vec3(1.),pale(B,.4)/max(luma(B),1e-3),.5)*(dot1*.80*lm+(iris?.05:.13)*smoothstep(-2.5,-5.5,e.w)*lm)/ex*mix(1.,ao,.5);
   return c+s.emissive;
 }`;
   const FS = `
@@ -737,8 +738,10 @@ vec3 hairShade(Surface s, vec3 V, float g, float id, float side, float dip){
   float nl = clamp(dot(G0,L)*1.4+.35,0.,1.), k = s.ao*smoothstep(.45,.95,g)*in0*vMat.x*2.5;
   vec3 hue = s.albedo/(max(s.albedo.r,max(s.albedo.g,s.albedo.b))+.02);
   float air = luma(uAmbUp.rgb)+1e-3;
-  c /= mix(vec3(1.),uAmbUp.rgb/air,.5*(1.-sh*nl)); // 日陰でも空の青で髪の色が変わらないように
-  c /= mix(vec3(1.),uKeyCol.rgb/(dot(uKeyCol.rgb,vec3(.3,.59,.11))+1e-3),.4*sh*nl); // 夕日で髪が橙一色にならないよう、日の色を少し弱める
+  float pale = smoothstep(.55,.85,min(hue.r,min(hue.g,hue.b)))*smoothstep(.10,.30,luma(s.albedo)); // 白い髪は、当たる光の色がそのまま見えて生成り色や青い髪になりやすいので、強めに抜く
+  vec3 soft = mix(uAmbUp.rgb,ambient(G0),pale); // 白い髪は、その面が受けている光の色そのもので割る(空の色だけで割ると、昼は黄みが、夜は青みが残る)
+  c /= mix(vec3(1.),soft/(luma(soft)+1e-3),(.5+.22*pale)*(1.-sh*nl)); // 日陰でも空の青で髪の色が変わらないように
+  c /= mix(vec3(1.),uKeyCol.rgb/(dot(uKeyCol.rgb,vec3(.3,.59,.11))+1e-3),(.4+.45*pale)*sh*nl); // 夕日で髪が橙一色にならないよう、日の色を少し弱める
   vec3 T1 = normalize(T+G0*(.10+j)), T2 = normalize(T-G0*(.16-j));
   c += uKeyCol.rgb*sh*nl*k*(mix(vec3(1.),hue,.45)*lobe(T1,H,70.)*.20+hue*lobe(T2,H,9.)*.10*(.4+sqrt(s.albedo)));
   c += mix(vec3(air),uAmbUp.rgb,.25)*k*mix(vec3(1.),hue,.85)*lobe(T1,U,18.)*.15*clamp(G0.y+.7,0.,1.); // 空の映りこみ。日陰でも頭に輪のつやが出る
@@ -778,7 +781,9 @@ void main(){
   Surface s;
   s.albedo = vTint.rgb*tint; s.normal = N; s.ao = ao; s.gloss = vMat.x; s.metal = vMat.y; s.rim = vMat.z;
   bool flesh = vTr>1.5&&vTr<2.5, ball = vTr>2.5; // 顔のある人の肌と目
-  if(flesh&&vF.y>0.) s.albedo = mix(s.albedo,uPal[15].rgb,smoothstep(.62,.12,luma(tint))*vF.y); // 眉は絵では黒いしるし。色は配色の15番(人ごとの眉の色)
+  float far = smoothstep(1.7,3.6,min(length(dFdx(vPos)),length(dFdy(vPos)))*1e3); // 1画素が何mmか。装備の画面や5m先では、まゆ・まつ毛・瞳を濃くして、目が読めるようにする
+  if(flesh&&vF.z>0.){ float w = max(sat(uFx[1].w),far), k = smoothstep(mix(.80,.94,far),mix(.58,.62,far),luma(tint)); s.albedo *= 1.-vF.z*w*.88*k; } // 目を閉じると、まつ毛の生えぎわの影が太く見える(閉じた目が消えて見えないように)
+  if(flesh&&vF.y>0.) s.albedo = mix(s.albedo,uPal[15].rgb,smoothstep(mix(.62,.92,far),mix(.12,.50,far),luma(tint))*vF.y); // 眉は絵では黒いしるし。色は配色の15番(人ごとの眉の色)
   s.trans = vTr>1.5?0.:vTr;
   s.emissive = s.albedo*vMat.w*4.;
   bool eye = !ball&&vMat.x>.9&&vMat.y<.1;
@@ -787,10 +792,12 @@ void main(){
   s.emissive += s.albedo*uAmbUp.rgb*uFx[1].z; // 主役は暗がりでも沈ませない
   if(vHair.w>.5){ // 毛の無い所を抜く。MSAA があれば標本ごとに抜けて縁がなめらか
     s.normal = normalize(vNrm); s.albedo = mix(vTint.rgb,uFx[2].rgb,uFx[2].a);
-    cov *= clamp((hg.x-.27-vMat.w*.75)/max(hw,.2)+.5,0.,1.); if(cov<(uAtc>0.?.08:.5)) discard;
+    cov *= clamp((hg.x-.27-vMat.w*.75)/max(hw,.2+.5*vMat.w)+.5,0.,1.); // 生え際(vMat.w)はゆるやかに薄くなる
+    cov *= clamp(.036/(length(vec2(dFdx(vUv.x),dFdy(vUv.x)))+1e-6),0.,1.); // 1.5画素より細く見える帯は薄くする(点々に切れて見えないように)
+    if(cov<(uAtc>0.?.08:.5)) discard;
   }
   vec3 G = normalize(vNrm), c;
-  if(flesh||ball){ float sh = shadowAt(vPos,G)*cloudShadow(vPos.xz); c = flesh?skin(s,vPos,V,G,sh,vF.x):eyeball(s,vPos,V,G,sh,vF,vG,vMat.x>.9); }
+  if(flesh||ball){ float sh = shadowAt(vPos,G)*cloudShadow(vPos.xz); c = flesh?skin(s,vPos,V,G,sh,vF.x):eyeball(s,vPos,V,G,sh,vF,vG,vMat.x>.9,far); }
   else if(vHair.w>.5) c = hairShade(s,V,hg.x,hg.y,hg.z,hg.w);
   else { vec3 D, T = talkLamp(vPos,D); c = shade(s,vPos,V)+T*s.albedo*(1.-.7*s.metal)*s.ao*sat((dot(N,D)+.35)/1.35)/(1.+1.6*luma(uKeyCol.rgb)*sat(dot(N,uKeyDir.xyz)+.3)*max(uMisc.z,.5)); }
   c = mix(tame(c-s.emissive),c-s.emissive,s.metal*.8)+s.emissive;

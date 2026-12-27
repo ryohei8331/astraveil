@@ -89,6 +89,8 @@
     cheek: 0, // ほおの肉(mm)
     mouth: 1, // 口の幅
     smile: 0, // 口角(mm)
+    tilt: 0, // 目じりの上がり(mm)
+    mid: 0, // 鼻と口を下げる(mm)。+で鼻が長くあごが短い
   };
   const P = new Float64Array(3);
   let B = BODY;
@@ -135,6 +137,7 @@
       }
       if (f > 0) {
         if (F.chin) Y -= F.chin * smooth(-76, -112, Y) * f;
+        if (F.mid) Y -= F.mid * smooth(-10, -42, Y) * smooth(-108, -82, Y) * f;
         if (F.chinW) a *= 1 + F.chinW * smooth(-70, -100, Y) * f;
         const n = bell(a, 20) * bell(Y + 35, 22) * smooth(72, 94, Z);
         if (n > 0.001) {
@@ -153,11 +156,12 @@
           a += (dx * (F.eye - 1) + F.eyeX) * e * smooth(0, 13, a); // 鼻すじの上は動かさない(左右の面が離れて穴があく)
           Y *= 1 + (F.eye - 1) * e;
         }
+        if (F.tilt) Y += F.tilt * clamp((a - EX) / 15, -1, 1.6) * Math.exp(-Math.pow(((a - EX) * (a - EX) * 0.7 + Y * Y) / 700, 2)) * smooth(26, 46, Z);
       }
     }
     if (face && face < 3 && Y > 6 && Y < 44 && Z > 30) { // 眉は肌に描いてあるので、眉のまわりの肌ごと動かす
       const m = smooth(7, 15, Y) * smooth(44, 28, Y) * smooth(30, 46, Z) * smooth(2, 9, a);
-      Y += ((21 - Y) * (1 - F.browT) * 0.5 + F.brow - F.browA * (a - EX) / 20) * m;
+      Y += ((18 - Y) * (1 - F.browT) * 0.5 + F.brow - F.browA * (a - EX) / 20) * m;
     }
     const nk = face !== 3 && Y < -100 ? smooth(-100, -150, Y) : 0; // 3 = 髪。長い髪やお下げは首の太さに合わせず、頭の大きさのまま垂らす
     const k = lerp(B.hd, 1, nk);
@@ -316,7 +320,8 @@
   };
   const inSash = (x, y) => y > 0.955 && y < 1.018; // 飾り帯の中の布。全部の頂点が帯の中の三角形だけ省く
   const inBust = (x, y, z) => y < 1.36 && (x > 0.1 || z < -0.03); // 顔の部品に付いている胸もと。えりの開きのほかは服の中
-  const inSashMantle = (x, y, z) => inSash(x, y) || inMantle(x, y, z);
+  const inRobeMantle = (x, y, z) => inMantle(x, y, z) || (x > 0.105 && y > 1.165 && y < 1.44 && upArm(x, y, z) < 0.165); // 長衣は、肩掛けの中の袖もひじの手前まで省く
+  const inSashMantle = (x, y, z) => inSash(x, y) || inRobeMantle(x, y, z);
   // 1点でも隠れる三角形は省く(境目が上着の中なので、ぎざぎざは見えない)
   inSleeve.any = inVestCoat.any = inCoat.any = inBracer.any = inCapBracer.any = true;
   function hidden(g, parts) {
@@ -330,7 +335,7 @@
     if (g === 'shirt' && parts.includes('tunic')) return inTunic;
     if (g === 'shirt' && parts.some(q => OVER.test(q))) return inVest;
     const sash = parts.includes('sash');
-    if (g === 'robe' && parts.includes('mantle')) return sash ? inSashMantle : inMantle;
+    if (g === 'robe' && parts.includes('mantle')) return sash ? inSashMantle : inRobeMantle;
     if (/^(robe|bodice|vest|tunic)$/.test(g) && sash) return inSash;
     if (/^(bodice|vest|tunic)$/.test(g) && parts.includes('mantle')) return inMantle;
     return null;
@@ -742,8 +747,8 @@
   const heightOf = name => (list[name].tall || 1.7) * (list[name].scale || 1);
   // 眉の色: 髪より少し暗く、色みは静かに(金髪や赤毛の眉が、絵の具のように浮かないように)。白髪は白いまま
   const brow = h => {
-    const c = [16, 8, 0].map(s => (h >> s) & 255), m = Math.max(...c), v = m - Math.min(...c), g = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11, k = m > 150 && v < 40 ? 0.92 : 0.66;
-    return c.reduce((o, x, i) => o | (Math.round((x + (g - x) * 0.25) * k) << [16, 8, 0][i]), 0);
+    const c = [16, 8, 0].map(s => (h >> s) & 255), m = Math.max(...c), v = m - Math.min(...c), g = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11, k = m > 150 && v < 40 ? 0.92 : lerp(0.72, 0.88, smooth(60, 140, g));
+    return c.reduce((o, x, i) => o | (Math.round((x + (g - x) * 0.2) * k * [1.05, 0.98, 0.97][i]) << [16, 8, 0][i]), 0);
   };
   gfx.wardrobe = { define, build, ahead, dress, list, made, load, heightOf, brow };
 })();

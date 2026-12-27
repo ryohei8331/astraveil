@@ -1248,16 +1248,16 @@
       if (S.t < 0) {
         // 相手の目・口もとを細かく見くらべ、ときどき目をそらして考える
         const r = Math.random(),
-          far = !S.away && r < (this.gaze ? 0.2 : seen ? 0.38 : 0.55);
+          far = !S.away && r < (this.gaze ? 0.12 : seen ? 0.38 : 0.55);
         const was = S.ox;
         S.away = far;
         if (far) {
           S.ox = (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * (seen ? 7 : 11));
-          S.oy = Math.random() < 0.6 ? 2 + Math.random() * 7 : -2 - Math.random() * 4;
-          S.t = 0.35 + Math.random() * (seen ? 0.8 : 1.8);
+          S.oy = Math.random() < (this.gaze ? 0.35 : 0.6) ? 2 + Math.random() * (this.gaze ? 3 : 7) : -2 - Math.random() * 4; // 話し相手の前では、うつむいて目を伏せない
+          S.t = 0.35 + Math.random() * (this.gaze ? 0.45 : seen ? 0.8 : 1.8);
         } else {
           S.ox = (Math.random() - 0.5) * 2.6;
-          S.oy = (Math.random() - 0.3) * 1.8;
+          S.oy = (Math.random() - (this.gaze ? 0.6 : 0.3)) * 1.8;
           S.t = seen ? 0.35 + Math.random() * Math.random() * 3.4 : 0.7 + Math.random() * 2.6;
         }
         if (abs(S.ox - was) > 7 && S.b < 0 && Math.random() < 0.28) S.bt = 0; // 大きく目を動かす時は、よくまばたきをする
@@ -1311,10 +1311,10 @@
       I.mood[2] = S.lip;
       // まぶたは、目が下を向けば一緒に下がり、笑うと少し細まる
       const full = M.meta.lidShut || 34, // 閉じきる角度(度)
-        ease = S.y > 0 ? S.y * 0.55 : S.y * 0.3;
+        ease = S.y > 0 ? S.y * (this.gaze ? 0.4 : 0.55) : S.y * 0.3;
       const had = (2 * Math.asin(clamp(q[R.lidL * 4], -1, 1))) / D; // 動きのほうが閉じている分(倒れる・ひるむ)
       I.shut = clamp(Math.max(shut, had / full), 0, 1);
-      const lid = Math.max(0, lerp(ease + S.smile * 3.5 - S.flash * 1.5, full, shut) - had);
+      const lid = Math.max(0, lerp(ease + S.smile * 2.2 - S.flash * 1.5, full, shut) - had);
       addRot(q, R.lidL, 0, lid, 0);
       addRot(q, R.lidR, 0, lid, 0);
     }

@@ -423,7 +423,8 @@ void main(){
       pd = X.program('bake-detail', X.fsVS, FS_DETAIL);
     X.program('bake-n3', X.fsVS, FS_N3);
     S.noise = X.texture(null, { w: 256, h: 256, format: 'rgba8', wrap: 'repeat', mips: true });
-    S.detail = X.texture(null, { w: 512, h: 512, d: 6, format: 'rgba8', wrap: 'repeat', mips: true, target: 'array', aniso: 4 });
+    const dn = X.phone ? 384 : 512; // 電話では、足もとの1点が画面の1点とほぼ同じ細かさ。512 は余りだった(3.5MB 減る)
+    S.detail = X.texture(null, { w: dn, h: dn, d: 6, format: 'rgba8', wrap: 'repeat', mips: true, target: 'array', aniso: 4 });
     S.noise3 = X.texture(null, { w: 64, h: 64, d: 64, format: 'rg8', wrap: 'repeat', target: '3d' });
     yield pn;
     begin(256, S.noise);
@@ -431,7 +432,7 @@ void main(){
     X.drawFS();
     end();
     S.noise.mip();
-    yield* X.bakeTiles(pd, S.detail, [20, 16, 40, 14, 20, 22]);
+    yield* X.bakeTiles(pd, S.detail, [20, 16, 40, 14, 20, 22], dn);
     gl.deleteFramebuffer(fb);
     S.cloudy = false;
   };

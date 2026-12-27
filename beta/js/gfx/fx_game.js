@@ -1297,9 +1297,9 @@
       }
       if (e.burrowT < 0.9) danger(M.danger, x, y, z, 48 / T, 1 - e.burrowT / 0.9, 1, 0, m.seed);
     } else m.below = false;
-    // --- オロチの尾薙ぎは予備動作がないので、直前だけ円を出す ---
-    if (e.def.ai === 'boss_snake' && e.sweepCd > 0 && e.sweepCd < 0.7 && e.hp < e.hpMax * 0.6 && dh < 120)
-      danger(M.danger, x, y, z, 105 / T, 1 - e.sweepCd / 0.7, Math.min(1, (0.7 - e.sweepCd) * 6), 0, m.seed);
+    // --- オロチの尾薙ぎ: 尾を立てている1秒の間、届く所に円を出す ---
+    if (e.def.ai === 'boss_snake' && e.sweepOn && e.sweepCd > 0 && dh < 260)
+      danger(M.danger, x, y, z, 105 / T, 1 - e.sweepCd, Math.min(1, (1 - e.sweepCd) * 6), 0, m.seed);
     // --- 渦潮 ---
     if (e.pulling > 0) {
       const k = Math.min(1, (2.2 - e.pulling) * 4) * Math.min(1, e.pulling * 3);

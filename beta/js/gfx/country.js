@@ -58,7 +58,7 @@ void main(){
   if(uP3.y>.5){ float so=smoothstep(-30.,20.,p.y-(uCtr.y+6.)); y=mix(y+8.*smoothstep(3.,60.,d),-7.*smoothstep(0.,26.,d)-9.*smoothstep(40.,300.,d),so); }
   float q=floor(sat((y-CHM)/CHR)*65535.+.5); outColor=vec4(floor(q/256.)/255.,mod(q,256.)/255.,0.,1.);
 }`;
-  // ---- 2枚目: 法線xz と 森・道と湖・くぼみ ----
+  // ---- 2枚目: 法線xz と 森・道・湖・くぼみ ----
   const FS_M = `
 #include <util>
 #include <country>
@@ -77,7 +77,8 @@ void main(){
   float d=length(max(max(-p,p-uRect.xy),0.)), rd=road(p);
   float f=fb(p*.0055+9.)*.64+fb(p*.022+2.)*.36; float lim=.63-uMix.x*.34;
   float fo=smoothstep(lim,lim+.07,f)*smoothstep(.46,.32,1.-n.y)*smoothstep(3.,10.,rd)*(1.-lk)*smoothstep(uCtr.w*1.05,uCtr.w*.70,y)*smoothstep(uCtr.z+.5,uCtr.z+4.,y)*step(.001,uMix.x);
-  outColor=vec4(n.x*.5+.5,n.z*.5+.5,cav,1.); oM=vec4(fo,1.-smoothstep(-.4,1.1,rd+(vn(p*.7)-.5)*1.4),lk,1.);
+  vec4 m=vec4(fo,1.-smoothstep(-.4,1.1,rd+(vn(p*.7)-.5)*1.4),lk,cav); vec4 h=vec4(hash12(gl_FragCoord.xy+.5),hash12(gl_FragCoord.xy+37.5),.5,hash12(gl_FragCoord.xy+91.5));
+  outColor=vec4(n.x*.5+.5,n.z*.5+.5,0.,1.); oM=floor(clamp(m,0.,1.)*15.+mix(vec4(.02),vec4(.98),h))/15.;
 }`;
 
   const VS = `
@@ -94,7 +95,7 @@ void main(){ vP=vec3(aPos.x,cutY(aPos.xz,aPos.y),aPos.z); vT=aUV; gl_Position=uV
 #include <country>
 in vec3 vP; in vec2 vT; uniform sampler2D uCN,uCM; uniform vec3 uRockC;
 void main(){
-  vec2 p=vP.xz; vec4 t=texture(uCN,vT), m=texture(uCM,vT); vec3 N; N.xz=t.rg*2.-1.; N.y=sqrt(max(1.-dot(N.xz,N.xz),.02)); N=normalize(N);
+  vec2 p=vP.xz; vec4 m=texture(uCM,vT); vec3 N; N.xz=texture(uCN,vT).rg*2.-1.; N.y=sqrt(max(1.-dot(N.xz,N.xz),.02)); N=normalize(N);
   vec3 V=uCamPos-vP; float D=length(V); V/=D; float sh=cloudShadow(p); vec3 c;
   if(m.b>.5){ // 湖: 空を映し、岸に近いほど暗い森の影
     vec2 w=(textureLod(uNoise,p*.022+uTime*.006,0.).rg+textureLod(uNoise,p*.061-uTime*.009,0.).gr-1.)*.20*(1.-smoothstep(200.,1200.,D)*.8);
@@ -107,7 +108,7 @@ void main(){
   vec2 fq=p/72.+vec2(n0.r,n0.g)*1.2, fi=floor(fq); float fh=hash12(fi+3.), fm=step(.70,fh)*(1.-m.r)*smoothstep(.985,.996,N.y)*smoothstep(140.,260.,D)*smoothstep(.0,.05,min(fract(fq.x),fract(fq.y)))*uGrassA.w;
   g=mix(g,mix(vec3(.42,.35,.15),vec3(.23,.30,.11),fract(fh*17.))*(.9+.2*n1.g),fm*.42);
   g=mix(g,uGrassB.rgb*vec3(.66,.84,.80)*(.8+.4*n1.r),smoothstep(30.,190.,vP.y-uCtr.z+(n0.g-.5)*90.)*.8); // 高い所の草は暗く青く
-  float slope=1.-N.y, rk=smoothstep(.24,.40,slope+(n1.r-.5)*.13+(1.-t.b)*.08);
+  float slope=1.-N.y, rk=smoothstep(.24,.40,slope+(n1.r-.5)*.13+(1.-m.a)*.08);
   float st=texture(uNoise,vec2(vP.y*.021+n1.r*.25,p.x*.0011+p.y*.0013)).r, st2=texture(uNoise,vec2(p.x+p.y,vP.y*2.2)*.021).g;
   vec3 rock=mix(vec3(.150,.145,.150),vec3(.38,.345,.31),smoothstep(.30,.72,st*.6+n1.r*.4))*uRockC*(.72+.56*st2);
   float hi=smoothstep(uCtr.w*.45,uCtr.w*.95,vP.y+(n0.g-.5)*150.); vec3 al=mix(g,mix(uGrassC.rgb*.62,rock,.55),hi*.75); al=mix(al,rock,rk);
@@ -118,7 +119,7 @@ void main(){
   N=normalize(N+vec3(cx.b-cr.b,0.,cz.b-cr.b)*-2.6*fe*far*(1.-smoothstep(1300.,3000.,D)*.6)+vec3(n1.r-.5,0.,n2.r-.5)*(1.-fe)*(.25+.55*rk)*(1.-smoothstep(300.,1400.,D)*.6));
   float sn=smoothstep(uCtr.w,uCtr.w*1.42,vP.y+(n0.r-.5)*230.+(n1.g-.5)*70.)*smoothstep(.62,.36,slope+(n1.r-.5)*.2); al=mix(al,vec3(.80,.85,.93),sn);
   al=mix(al,uSoil.rgb*(.80+.4*n2.r),m.g*.85);
-  al=snowOn(al,N.y,t.b); Surface s=surface(al,N); s.ao=mix(.42,1.08,t.b)*mix(1.,.72,fe*(1.-far)); s.rim=0.;
+  al=snowOn(al,N.y,m.a); Surface s=surface(al,N); s.ao=mix(.42,1.08,m.a)*mix(1.,.72,fe*(1.-far)); s.rim=0.;
   outColor=encodeColor(applyFog(shadeWith(s,vP,V,sh),vP),1.);
 }`;
 
@@ -210,8 +211,9 @@ void main(){
     if (gen !== X.gen) {
       gen = X.gen;
       const o = { w: TW, h: TH, format: 'rgba8' };
-      texN = X.texture(null, { ...o, wrap: 'repeat', wrapT: 'clamp', mips: true });
-      texM = X.texture(null, { ...o, format: 'rgb565', wrap: 'repeat', wrapT: 'clamp', mips: true }); // 森・道・湖の濃さだけなので、2バイトで足りる(3MB 減る)
+      // 法線は8ビットずつの2つだけ、濃さは4ビットずつの4つ(荒らしてから丸めるので段は見えない)。合わせて 5.3MB
+      texN = X.texture(null, { ...o, format: 'rg8', wrap: 'repeat', wrapT: 'clamp', mips: true });
+      texM = X.texture(null, { ...o, format: 'rgba4', wrap: 'repeat', wrapT: 'clamp', mips: true });
       fbo = [gl.createFramebuffer(), gl.createFramebuffer()];
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[1]);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texN.h, 0);

@@ -1400,6 +1400,30 @@ void main(){
     };
   };
 
+  // かたまりを、隣どうしが続くように並べる(ヒルベルト曲線、4m の升)。並んで見えている物を1回の命令で描ける
+  const inLine = Bs => {
+    const key = b => {
+      const { lo, hi } = b.bounds();
+      let x = clamp(Math.floor(((lo[0] + hi[0]) / 2 + 20) / 4), 0, 63);
+      let y = clamp(Math.floor(((lo[2] + hi[2]) / 2 + 20) / 4), 0, 63);
+      let d = 0;
+      for (let s = 32; s > 0; s >>= 1) {
+        const rx = x & s ? 1 : 0;
+        const ry = y & s ? 1 : 0;
+        d += s * s * ((3 * rx) ^ ry);
+        if (ry) continue;
+        if (rx) {
+          x = 63 - x;
+          y = 63 - y;
+        }
+        [x, y] = [y, x];
+      }
+      return d;
+    };
+    return Bs.map(b => [key(b), b]).sort((a, b) => a[0] - b[0]).map(q => q[1]);
+  };
+  const JOIN = 3600; // 画面の外の物や残りの細かい部品がこれ以下なら、間も描いて命令を1回にまとめる(三角形 1200)
+
   // 登録口。site(zone, api) がゾーンの建物・置物を組み立てる
   const sites = [];
   const props = (X.props = {
@@ -1449,6 +1473,17 @@ void main(){
       });
       slots.set(n, { n: 0, way: [], buf, mesh: X.mesh({ share: kitMesh, attributes: desc.attributes, index: desc.index, instances: inst, instanceCount: 0 }), part: parts[i] });
     });
+  };
+  // 動く部品のうち、1つでもこの画(影なら影の範囲)に入るか
+  const seen = (q, pass) => {
+    const p = q.part;
+    const r = Math.hypot(p.c[0], p.c[1], p.c[2]) + p.r;
+    for (let i = 0; i < q.n; i++) {
+      const o = i * 16;
+      const b = q.buf;
+      if (pass.visible(b[o + 3], b[o + 7], b[o + 11], r * Math.hypot(b[o], b[o + 4], b[o + 8]))) return true;
+    }
+    return false;
   };
   // 行ベクトル3本(3x4)と色かけ。yaw・傾き・大きさから作る
   props.stamp = (name, x, y, z, yaw, s = 1, pitch = 0, roll = 0, glow) => {
@@ -1631,6 +1666,7 @@ void main(){
     }
   };
 
+  const lampNow = api.lamp;
   let lodK = 1; // 混み具合に合わせた、段階の切り替え距離の倍率
   const layer = {
     name: 'props',
@@ -1648,8 +1684,10 @@ void main(){
       takeOver();
       ready = true;
     }, 'init'),
-    // 地面の陰と草の間引きは、地形が絵を上げる前に済ませる
-    prebuild: guard(zone => {
+    // 地面の陰と草の間引きは、地形が絵を上げる前に済ませる。名前を書いている裏でも進むので、1つ組むごとに休む
+    *prebuild(zone) {
+      if (ready) broken = false;
+      if (broken) return;
       const t0 = performance.now();
       api.zone = zone;
       api.list = [];
@@ -1657,28 +1695,39 @@ void main(){
       api.pre = true;
       fxN = 0;
       api.lampsWanted = [];
-      const keep = api.lamp;
-      api.lamp = (...a) => {
-        api.lampsWanted.push(a);
-      };
       try {
-        for (const f of sites) f(zone, api);
-      } finally {
-        api.lamp = keep; // 途中で落ちても必ず戻す。戻らないと、次の build が自分の足す灯りを追い続けて終わらない
-      }
-      for (const b of api.list) {
-        const g = b.groundY !== undefined ? b.groundY : b.count ? W.heightAt(b.pos[0], b.pos[2]) : 0;
-        if (!b.noAO) b.bakeAO(g);
+        for (const f of sites) {
+          // 途中で落ちても必ず戻す。戻らないと、次の build が自分の足す灯りを追い続けて終わらない
+          api.lamp = (...a) => {
+            api.lampsWanted.push(a);
+          };
+          try {
+            f(zone, api);
+          } finally {
+            api.lamp = lampNow;
+          }
+          yield null;
+        }
+        for (const b of api.list) {
+          const g = b.groundY !== undefined ? b.groundY : b.count ? W.heightAt(b.pos[0], b.pos[2]) : 0;
+          if (b.noAO) continue;
+          b.bakeAO(g);
+          yield null;
+        }
+      } catch (e) {
+        broken = true;
+        props.error = String((e && e.stack) || e).slice(0, 600);
+        throw e;
       }
       props.stats.buildMs = performance.now() - t0;
-    }, true),
+    },
     build: guard(() => {
       const t0 = performance.now();
       if (zoneMesh) zoneMesh.dispose();
       zoneMesh = null;
       clusters = [];
       for (const a of api.lampsWanted) api.lamp(...a);
-      const Bs = api.list.filter(b => b.count);
+      const Bs = inLine(api.list.filter(b => b.count));
       if (Bs.length) {
         const { parts, desc } = pack(Bs, true);
         zoneMesh = X.mesh(desc);
@@ -1710,10 +1759,11 @@ void main(){
       for (const s of slots.values()) if (s.n) s.mesh.update('iA', s.buf, s.n * 16);
     }),
     // かたまりごとに距離で部品の数を変える。見えている三角形が多すぎる時(横持ちで街を見渡す時など)は、切り替えの距離を少しずつ縮める
-    lodOf(c, cam, k) {
+    // ただし目の前の家の窓の桟・花・隅石は、どんなに混んでも残す(影の絵には要らない)
+    lodOf(c, cam, k, cast) {
       k *= lodK;
       const d = Math.max(0, Math.hypot(c.c[0] - cam[0], c.c[2] - cam[2]) - Math.min(c.r, 5));
-      return d < 11 * k ? 2 : d < 27 * k ? 1 : 0;
+      return d < Math.max(11 * k, cast ? 0 : 5.5) ? 2 : d < Math.max(27 * k, cast ? 0 : 12) ? 1 : 0;
     },
     shadow: guard(function (pass) {
       const gl = X.gl;
@@ -1727,20 +1777,21 @@ void main(){
         for (const c of clusters) {
           if (c.noShadow || !pass.visible(c.c[0], c.c[1], c.c[2], c.r)) continue;
           // 影の絵は1点が約3cm。6mも離れれば細かな部品は写らないので、早めに粗い段へ落とす
-          const l = Math.min(1, this.lodOf(c, cam, pass.q.reach * 0.26)) * 2;
+          const l = Math.min(1, this.lodOf(c, cam, pass.q.reach * 0.26, true)) * 2;
           if (!c.cast[l + 1]) continue;
-          if (n && at + n !== c.cast[l]) {
+          const gap = c.cast[l] - at - n;
+          if (n && (gap < 0 || gap > JOIN)) {
             zoneMesh.draw(undefined, at, n);
             n = 0;
           }
           if (!n) at = c.cast[l];
-          n += c.cast[l + 1];
+          n = c.cast[l] + c.cast[l + 1] - at;
         }
         if (n) zoneMesh.draw(undefined, at, n);
       }
       let any = false;
       for (const s of slots.values()) {
-        if (!s.n || s.part.name[0] === '_') continue;
+        if (!s.n || s.part.name[0] === '_' || !seen(s, pass)) continue;
         if (!any) pDepth.use().set('uInst', 1);
         any = true;
         s.mesh.draw(s.n, s.part.first, s.part.cnt[1]);
@@ -1762,30 +1813,35 @@ void main(){
         let was = 0;
         let at = 0;
         let n = 0;
+        let hole = false; // 間に、消えている物がある
         for (const c of clusters) {
           if (!pass.visible(c.c[0], c.c[1], c.c[2], c.r)) continue;
           const k = gone(c, cam, pass.dt);
-          if (k > 0.99) continue;
-          let m = c.cnt[this.lodOf(c, cam, pass.q.reach)];
+          if (k > 0.99) {
+            hole = true;
+            continue;
+          }
+          const m = c.cnt[this.lodOf(c, cam, pass.q.reach)];
           if (!m) continue;
-          if (k !== was || (n && at + n !== c.first)) {
+          if (k !== was || (n && (hole || c.first - at - n > JOIN))) {
             if (n) zoneMesh.draw(undefined, at, n);
             n = 0;
             if (k !== was) pMain.set('uGone', k);
             was = k;
           }
-          if (c.cnt[LODS - 1] - m < 480) m = c.cnt[LODS - 1]; // 残りの細かい部品が僅かなら全部描き、次のかたまりと1回の命令につなげる
+          hole = false;
           if (!n) at = c.first;
-          n += m;
+          n = c.first + m - at;
         }
         if (n) zoneMesh.draw(undefined, at, n);
         const t = X.stats.tris - t0;
-        if (t > 52000) lodK = Math.max(0.5, lodK * 0.97);
-        else if (t < 40000 && lodK < 1) lodK = Math.min(1, lodK + 0.004);
+        const cap = 52000 * (0.68 + 0.32 * pass.q.trim); // 画ぜんたいが持ち分を超えている間は、建物の持ち分も縮める
+        if (t > cap) lodK = Math.max(0.5, lodK * 0.97);
+        else if (t < cap * 0.77 && lodK < 1) lodK = Math.min(1, lodK + 0.004);
       }
       let any = false;
       for (const s of slots.values()) {
-        if (!s.n) continue;
+        if (!s.n || !seen(s, pass)) continue;
         if (!any) {
           pMain.use();
           pMain.tex('uPMat', matTex);

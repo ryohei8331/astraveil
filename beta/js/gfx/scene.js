@@ -143,12 +143,12 @@
     Q.scale = Math.min(window.devicePixelRatio || 1, r[1]);
     // 重ね描きの数(MSAA)が変わると、GPU は全部のシェーダを仕上げ直して数秒止まる。電話ではどの段でも2のまま動かさない
     Q.msaa = X.phone ? 2 : r[2];
-    Q.shadow = s.shadows === false ? 0 : X.phone ? Math.min(r[3], 1792) : r[3];
+    Q.shadow = s.shadows === false ? 0 : X.phone ? Math.min(r[3], 1600) : r[3];
     Q.shadowR = r[4];
     // 横長では葉が画面上で小さいので、本数を減らして幅で補う
     Q.grass = ease(Q.grass, r[5] * (wide ? 0.62 : 1), k);
     Q.grassFar = ease(Q.grassFar, r[6], k);
-    Q.tree = ease(Q.tree, r[7] * (wide ? 0.84 : 1), k);
+    Q.tree = ease(Q.tree, r[7] * (wide ? 0.68 : 1), k); // 横長では1m が縦長の半分ほどの点で写るので、細かい形は近くだけで足りる
     Q.ssr = !!r[8];
     Q.shafts = !!r[9] && s.shadows !== false;
     Q.bloom = !!r[10] && s.bloom !== false;
@@ -159,9 +159,13 @@
   };
   // 1コマの三角形と命令の数を、電話の持ち分に収める。人の多い街を見渡した時などに超えたら、細かい形を使う距離を少しずつ縮め、
   // 余裕ができたらゆっくり戻す
-  const PART = [222000, 122];
+  const PART = [209000, 118]; // 上限(23万・130)まで、人が急に増えた時の余裕を残す
+  let seen = 0, climb = 0; // 前のコマの混み具合と、その上がり方(ならした値)
   const govern = hid => {
-    const over = Math.max(X.stats.tris / PART[0], X.stats.calls / PART[1]);
+    const now = Math.max(X.stats.tris / PART[0], X.stats.calls / PART[1]);
+    climb = hid ? 0 : climb * 0.8 + Math.max(-0.03, Math.min(0.03, now - seen)) * 0.2; // 場面が切り替わった時の段差は数えない
+    seen = now;
+    const over = now + Math.max(0, climb) * 8; // 見回して混んでいく途中なら、8コマ先を見て早めに縮める(立ち止まっていれば、いまの値そのもの)
     if (over > 1 && hid) { // 幕の裏では一息に合わせる
       Q.trim = Math.max(0.5, Q.trim / Math.min(1.25, over + 0.03));
       Q.reach = Q.tree * Q.trim;
@@ -314,6 +318,7 @@
     const bake = X.bakeSteps();
     const first = bake.next().value;
     X.hold = true;
+    X.wide = X.WIDE;
     for (const p of X.programs) X.ask(p);
     X.pump(X.WIDE);
     applyQuality();
@@ -329,6 +334,7 @@
     X.hold = false;
     yield first;
     yield* bake;
+    X.wide = X.WIDE * 2; // 先に要る焼き物が済んだら、あとは広く並べる(世界の材料はどれも要るので、分け合っても遅れない)
     for (const L of X.layers.slice()) yield* layerSteps(L, 'prime');
     X.gl.enable(X.gl.DEPTH_TEST);
   }
@@ -479,6 +485,10 @@
           tiny = false;
           mustWas = X.must;
         }
+        if (pending()) {
+          yield 'wait';
+          continue;
+        }
         if (!X.missing) {
           // あとからでもよい物も、すぐそろう分は待つ(2回目からの起動では、ここで全部そろう)
           if (!done) done = performance.now();
@@ -497,6 +507,8 @@
     }
   }
   let tune = null,
+    adopted = false, // 先に作っておいた土地で始める
+    ahead = false,
     tickAt = -1e9;
   function* tuneSteps(w, h) {
     let tick = 0;
@@ -516,7 +528,8 @@
       tickAt = performance.now();
     }
     yield* firstLook(w, h);
-    if (early) return; // 欠けた絵で重さを測っても役に立たない。段は遊びながら決まる
+    // 欠けた絵や、シェーダの仕上げがまだ続いている最中に重さを測っても役に立たない。段は遊びながら決まる
+    if (early || (ahead && !scene.met)) return;
     const gl = X.gl,
       px = new Uint8Array(4);
     let js = 0;
@@ -1104,11 +1117,14 @@
       }
       X.soft = !!o.bare;
       X.haste = !X.soft && veil >= 1;
-      if (X.soft && X.calm) return drawVeil(ctx, w, h, dpr);
+      if (X.soft && X.calm) {
+        X.feed();
+        return drawVeil(ctx, w, h, dpr);
+      }
       try {
         applyQuality(veil >= 1 ? undefined : dt);
         // 幕の裏では急いで、遊んでいる間は手すきに1本ずつ訳す
-        X.pump(veil >= 1 || early ? X.WIDE : 1, veil <= 0);
+        X.pump(veil >= 1 ? X.wide : early ? X.WIDE : 1, veil <= 0);
         if (warm) {
           veil = 1;
           veilT += dt;
@@ -1144,6 +1160,11 @@
             veilMax = Math.max(veilMax, scene.met ? 1.3 : 4.5);
           }
         }
+        if (adopted) {
+          adopted = false;
+          ahead = true;
+          tune = tuneSteps(w, h);
+        }
         if (veil >= 1) {
           veilT += dt;
           if (job && advance(job, o.budget || 40)) {
@@ -1151,7 +1172,8 @@
             jobN = Math.max(20, gone);
           }
           if (X.models) X.models.step(o.budget ? 8 : job ? 8 : 30);
-          if (job || pending()) return drawVeil(ctx, w, h, dpr);
+          // 人物の体を待つ間も、もう置けた物から仕上げておく(firstLook が、待つ物の無くなるまで続ける)
+          if (job || (!tune && pending())) return drawVeil(ctx, w, h, dpr);
           if (tune && !advance(tune, 0)) return drawVeil(ctx, w, h, dpr);
           tune = null;
           scene.met = true;
@@ -1196,9 +1218,9 @@
       }
       if (!X.ok || X.lost || !G.settings.render3d || G.settings.gfx !== 'full') return;
       X.soft = true;
-      if (X.calm) return;
+      if (X.calm) return X.feed();
       try {
-        X.pump(warm ? X.WIDE : 2, !warm);
+        X.pump(warm ? X.wide : 2, !warm);
         if (warm) runWarm(9);
         else if (X.models) {
           for (const L of X.layers) call(L, 'idle');
@@ -1223,6 +1245,17 @@
     },
     invalidate() {
       forced = true;
+    },
+    // 名前を書いている裏で作っておいた土地(vista.js)で始める。土地は作り直さず、残りの仕上げだけを幕の裏で済ませる
+    adopt() {
+      if (!zoneKey || zoneKey !== zoneKeyNow()) return this.forget();
+      veil = 1;
+      veilT = 0;
+      veilMax = scene.met ? 1.3 : 4.5;
+      downT = performance.now() - 700; // 町を作る時間が要らないぶん、待つのも短くてよい
+      X.camera.reset();
+      if (X.world.ready) for (const L of X.layers) call(L, 'arrive', G.world.zone);
+      adopted = true;
     },
     // いまの地形を忘れる。次に描く時、幕をかけて作り直す
     forget() {

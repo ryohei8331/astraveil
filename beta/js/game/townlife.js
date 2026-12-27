@@ -20,20 +20,20 @@ G.TownLife = (() => {
     ],
     brenzal_town: [
       { role: 'drill', look: ['child_boy', 'child_girl'], at: [9.9, 10.4] },
-      { role: 'carry', look: 'town_m', cargo: 'ore', path: [[8.9, 5.0], [9.2, 8.5], [15.4, 8.8], [15.7, 6.6]] },
-      { role: 'sweep', look: 'town_f', path: [[3.7, 10.1], [5.3, 9.9], [6.9, 10.1]] },
-      { role: 'sit', look: 'town_old', at: [14.5, 12.66] },
+      { role: 'carry', look: 'town_m2', cargo: 'ore', path: [[8.9, 5.0], [9.2, 8.5], [15.4, 8.8], [15.7, 6.6]] },
+      { role: 'sweep', look: 'town_f2', path: [[3.7, 10.1], [5.3, 9.9], [6.9, 10.1]] },
+      { role: 'sit', look: 'town_old2', at: [14.5, 12.66] },
     ],
     terce_town: [
       { role: 'tag', look: ['child_girl', 'child_boy'], at: [9.7, 10.4], r: 1.9 },
-      { role: 'carry', look: 'town_m', cargo: 'orange', path: [[15.4, 6.6], [15.3, 8.8], [9.4, 8.6], [8.9, 6.7]] },
-      { role: 'sweep', look: 'town_f', path: [[15.6, 10.3], [17.6, 10.6], [19.4, 10.3]] },
-      { role: 'sit', look: 'town_old', at: [14.5, 12.66] },
+      { role: 'carry', look: 'town_m3', cargo: 'orange', path: [[15.4, 6.6], [15.3, 8.8], [9.4, 8.6], [8.9, 6.7]] },
+      { role: 'sweep', look: 'town_f3', path: [[15.6, 10.3], [17.6, 10.6], [19.4, 10.3]] },
+      { role: 'sit', look: 'town_old3', at: [14.5, 12.66] },
     ],
     quinsia: [
       { role: 'tag', look: ['child_boy', 'child_girl'], at: [7.6, 10.1], r: 1.6 },
-      { role: 'carry', look: 'town_m', cargo: 'fish', path: [[21.4, 12.4], [20.8, 10.2], [17.4, 8.7], [17.6, 6.8]] },
-      { role: 'sweep', look: 'town_f', path: [[7.4, 6.8], [8.8, 5.9], [8.9, 7.2]] },
+      { role: 'carry', look: 'town_m4', cargo: 'fish', path: [[21.4, 12.4], [20.8, 10.2], [17.4, 8.7], [17.6, 6.8]] },
+      { role: 'sweep', look: 'town_f4', path: [[7.4, 6.8], [8.8, 5.9], [8.9, 7.2]] },
       { role: 'sit', look: 'town_old', at: [14.5, 9.66] },
     ],
     lunaria: [

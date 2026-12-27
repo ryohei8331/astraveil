@@ -345,7 +345,7 @@ void main(){
     if (I.model.face) {
       // 顔の陰をやわらげる灯りを、正面の少し横へ。こちらを向いている間は、見ている人と目が合う
       const y = I.wp[I.model.id.head * 3 + 1] + 0.1;
-      I.lamp.set([0.75, y + 0.25, 1.35, 3, 0.95, 0.88, 0.8]);
+      I.lamp.set([0.55, y + 0.2, 1.4, 3, 1.7, 1.55, 1.36]);
       if (Math.abs(Math.atan2(Math.sin(b.yaw), Math.cos(b.yaw))) < 1.25 && y > 0.4) {
         FRONT[1] = y + 0.1;
         I.anim.gaze = FRONT;

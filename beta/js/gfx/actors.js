@@ -353,7 +353,7 @@
     r.vis = P.opaque.visible(nx, r.y + r.height * 0.5, nz, rad);
     if (r.vis) seeing++;
     const far = dist / Math.max(0.7, r.height / 1.7);
-    const k = (q.level === 2 ? 1 : q.level === 1 ? 0.8 : 0.55) * q.trim;
+    const k = (q.level === 2 ? 1 : q.level === 1 ? 0.8 : 0.55) * q.trim * (X.camera.aspect > 1 ? 0.8 : 1);
     const hero = e === G.player;
     if (hero) r.lod = q.rung >= 8 ? 1 : 0;
     else if (e === talkWith) r.lod = 0; // 顔を大きく写すので、いちばん細かい形で
@@ -401,10 +401,26 @@
     if (e === G.player && X.camera.hideHero > 0) I.fade *= 1 - X.camera.hideHero; // 小さな主の登場では、主人公を画面から外す
     I.lod = r.lod;
     I.shadowLod = e.kind === 'enemy' && r.lod === 0 ? 1 : 2; // 影は粗い形で足りる
+    if (person(e) && I.kids.length) trifles(I, dist);
     // 痺れて動けない間は、ほとんど固まる
     pose(r, I, e.stunT > 0 && !(e.downT > 0) && def.freeze !== false ? dt * 0.12 : dt, sh);
     if (r.vis && I.visible) shown.push(I);
     if (sh && I.visible && I.castShadow) cast.push(I);
+  };
+  // 遠くの人の手の小物(帳面・羽ペン・布)は、画面で7点より小さくなったら省く。細長い鞘は14点から。1つごとに命令が1回要る。
+  // 人で混み合う画(trim が縮んだ時)では、もう少し近くから省く
+  const trifles = (I, dist) => {
+    const px = X.scene.canvas.height / (2 * Math.tan(X.camera.fov / 2)) / Math.max(1, dist);
+    const least = 7 / Math.max(0.5, X.quality.trim);
+    for (const k of I.kids) {
+      const slim = k.model.name === 'scabbard' ? 2 : 1;
+      if (slim < 2 && k.model.name !== 'folk_kit') continue;
+      if (k.span === undefined) {
+        k.span = 0;
+        for (const p of k.model.parts) if (!k.hide[p.name] && p.bound) k.span = Math.max(k.span, p.bound[3] * 2);
+      }
+      k.visible = !k.span || k.span * px > least * slim * (k.visible ? 1 : 1.15);
+    }
   };
   // 人がカメラと主人公の間に立ったら、頭だけ欠けた姿にせず、体ごと透かす(0=じゃま 1=じゃまでない)
   const inWay = (x, z, y, h, e) => {
@@ -565,11 +581,11 @@
       if (talk) {
         // 目は主人公とカメラの間を見る。遊んでいる人と目が合う
         const c = X.camera.pos;
-        eye[0] += (c[0] - hx) * 0.3;
-        eye[2] += (c[2] - hz) * 0.3;
-        gaze[0] = hx + (c[0] - hx) * 0.8;
-        gaze[1] = eye[1] + (c[1] - eye[1]) * 0.8;
-        gaze[2] = hz + (c[2] - hz) * 0.8;
+        eye[0] += (c[0] - hx) * 0.88; // 顔ごと向けて、横目でにらんで見えないように
+        eye[2] += (c[2] - hz) * 0.88;
+        gaze[0] = hx + (c[0] - hx) * 0.96;
+        gaze[1] = eye[1] + (c[1] - eye[1]) * 0.96;
+        gaze[2] = hz + (c[2] - hz) * 0.96;
       }
     } else a.look = null;
     a.gaze = talk && a.look ? gaze : null;

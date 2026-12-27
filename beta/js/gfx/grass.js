@@ -238,7 +238,8 @@ void main(){ float r=1.-.20*smoothstep(.55,.0,abs(vS.x))*(1.-vS.y); outColor=enc
       const gl = X.gl;
       const cam = pass.cam;
       // 街は家と人で、森は樹で混むので、葉の数を減らして幅で補う
-      const q = pass.q.grass * (W.zone && W.zone.town ? 0.58 : W.zone && W.zone.biome === 'forest' ? 0.8 : 1);
+      // 画が持ち分を超えている間(trim)も、同じやり方で少し引く
+      const q = pass.q.grass * (W.zone && W.zone.town ? 0.58 : W.zone && W.zone.biome === 'forest' ? 0.8 : 1) * (0.6 + 0.4 * pass.q.trim);
       if (q <= 0 || W.bio.dens <= 0) return;
       const { w, h, d, y } = dens;
       for (const L of LODS) {
@@ -248,6 +249,7 @@ void main(){ float r=1.-.20*smoothstep(.55,.0,abs(vS.x))*(1.-vS.y); outColor=enc
         }
       }
       const reach = Math.min(1, pass.q.grassFar);
+      const fine = X.camera.aspect > 1 ? 0.55 : 1; // 横長では1m が半分ほどの点で写るので、曲がる葉もその分だけ近くまで
       const emit = (li, i, j) => {
         // i,j は4m格子
         const L = LODS[li];
@@ -259,7 +261,7 @@ void main(){ float r=1.-.20*smoothstep(.55,.0,abs(vS.x))*(1.-vS.y); outColor=enc
         const dz = Math.max(Math.abs(cam[2] - z - c) - c, 0);
         const dn = Math.hypot(dx, dz);
         const k = Math.min(1, Math.max(0, (dn - L.near) / (L.far - L.near)));
-        const s = L.sets[li === 2 ? (dn > 46 ? 1 : 0) : dn > L.cut ? 1 : 0];
+        const s = L.sets[li === 2 ? (dn > 46 ? 1 : 0) : dn > L.cut * fine ? 1 : 0];
         if (s.n >= MAXP) return;
         s.keep = Math.max(s.keep, 1 + (L.keep - 1) * Math.sqrt(k));
         s.inst.set([x, z, L.size, (i * 7 + j * 13) & 7], s.n * 4);
