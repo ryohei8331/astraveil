@@ -1,8 +1,10 @@
 'use strict';
-// ASTRAVEIL フル3D: 速さの番人。画質の段(scene.js の LADDER)と、毎秒60回で描くか30回で描くかを決める。
+// ASTRAVEIL フル3D: 速さの番人。画質の段(scene.js の LADDER)と、画面の何拍ごとに1枚描くかを決める。
 //
 // 考え方
-//  ・目に見えるのは「最高の速さ」より「間隔のそろい方」。60回に届かない端末では、30回にそろえてその分きれいに描く
+//  ・目に見えるのは「最高の速さ」より「間隔のそろい方」。ふぞろいな間隔は、酔いのもとになる(持ち主の声: 「なんかめっちゃ酔うな」)。
+//    60回に届かない端末では、30回(120Hz の画面なら40回も)にそろえて描く。まぜこぜには、決してしない
+//  ・間隔がそろわない時は、絵のこまかさのほうを下げる。拍を数えて、のびた絵の割合で見張る(beat.js)
 //  ・段を決める材料は2つ。コマの間隔(遅れたか)と、1コマの仕事の長さ(描き始めてから GPU が終えるまで)
 //    間隔だけで決めると、省電力モードの iPhone(もともと毎秒30回しか呼ばれない)で、際限なく絵を落としてしまう
 //  ・下げるのは早く、上げるのは慎重に。上げて失敗した段は、しばらく試さない
@@ -20,8 +22,18 @@
   const LAST = COST.length - 1;
   const GOOD60 = 4; // ここより粗い段でないと毎秒60回に届かないなら、30回にそろえて絵を保つ
   const ROOM = 0.72; // 1コマの持ち時間のうち、使ってよい割合
+  // 拍をまたいで描く時(30回など)は、もっと残す。仕事が1拍をこえると次の呼び出しが拍から外れ、少しの揺れで絵が1拍のびる
+  const roomOf = g => (g < 20 ? ROOM : g < 28 ? 0.64 : 0.56);
   const ROOM_SAVE = 0.5; // 省電力(30回固定)を選んだ時
   const WIN = 30; // 判断の区切り(コマ)
+
+  // 拍 b の画面で、選んでよい間隔(ms)。速い順。いちばん遅いのは毎秒30回前後
+  const levels = b => {
+    const o = [];
+    for (let k = 1; k * b < 41; k++) if (k * b > 10.5) o.push(k * b);
+    return o.length ? o : [b];
+  };
+  const ODD = 0.035; // のびた絵がこの割合をこえたら、そろっていないと見なす
 
   const quant = (a, q) => {
     a.sort((x, y) => x - y);
@@ -46,6 +58,18 @@
       this.dt = [];
       this.works = [];
       this.jss = [];
+      this.odd = []; // 区切りごとの、のびた絵の数(新しい順に4つ)
+      this.light = 0; // 仕事は軽いのに遅れる区切りの連続
+      this.trial = null; // そろえるために段を下げ始めた所 {rung, share}
+      this.holdT = 0; // この時刻までは、のびた絵があっても段を触らない
+      this.oddWas = 1;
+      this.floor = 0; // これより速い間隔では、そろわなかった
+      this.floorT = 0;
+      this.floorN = 0;
+      this.think = false; // 拍が変わったので、次の区切りで選びなおす
+      this.slept = false; // 呼び出しが30回になったので、30回にそろえた
+      this.w = 0; // いちばん新しい、1コマの仕事(札に書く)
+      this.wjs = 0;
       if (saved && saved.r >= 0 && saved.r <= LAST) {
         this.rung = saved.r | 0;
         this.goal = saved.g === 30 ? T30 : T60;
@@ -61,13 +85,48 @@
         for (let r = 0; r <= LAST; r++) if (unit * COST[r] <= left) return r;
         return LAST;
       };
-      const slow = Math.max(T30, this.tick > 28 ? this.tick : 0);
+      const L = levels(this.tick);
+      const slow = L[L.length - 1];
       if (this.save) return { rung: need(slow, ROOM_SAVE), goal: slow };
-      const a = need(T60, ROOM);
-      // 60回と30回の間をゾーンごとに行き来しないよう、今いる側をひいきする
-      const edge = !this.known ? GOOD60 : this.goal < 20 ? GOOD60 + 1 : GOOD60 - 1;
-      if (this.tick < 28 && a <= edge) return { rung: a, goal: T60 };
-      return { rung: need(slow, ROOM), goal: slow };
+      // 速い間隔から順に、絵がひどく粗くならずに間に合うものを選ぶ。ゾーンごとに行き来しないよう、今いる側をひいきする
+      for (let i = 0; i < L.length - 1; i++) {
+        if (L[i] < this.floor - 1 && this.now < this.floorT) continue; // そろわなかった間隔へは、しばらく戻らない
+        const a = need(L[i], roomOf(L[i]));
+        if (a <= (!this.known ? GOOD60 : this.goal < L[i] + 1 ? GOOD60 + 1 : GOOD60 - 1)) return { rung: a, goal: L[i] };
+      }
+      return { rung: need(slow, roomOf(slow)), goal: slow };
+    }
+    // この重さなら、今の段と間隔のままでよいか(何も変えずに答える)
+    fits(w, tick, js = 0) {
+      if (!this.known || (tick > 0 && Math.abs(tick - this.tick) > 6)) return false;
+      const b = this.best(w, js);
+      return b.rung === this.rung && b.goal === this.goal;
+    }
+    // 何拍に1枚か
+    get k() {
+      return Math.max(1, Math.round(this.goal / this.tick));
+    }
+    // 画面の拍が分かった(変わった)。今の間隔にいちばん近い、その画面の間隔へ移る。変わったら true
+    beatIs(b) {
+      if (!(b > 3) || Math.abs(b - this.tick) < 0.05) return false;
+      const faster = b < this.tick - 2;
+      const was = this.goal;
+      this.tick = b;
+      const L = levels(b);
+      this.goal = this.save ? L[L.length - 1] : L.find(g => g > was - 3) || L[L.length - 1];
+      if (faster) this.think = true;
+      this.clear();
+      return true;
+    }
+    // 休ませた呼び出しが、また拍どおりに来るようになった(省電力モードが終わった)。次の区切りで選びなおす
+    awake() {
+      if (!this.slept) return;
+      this.slept = false;
+      this.think = true;
+    }
+    // 次に遅い間隔。もう無ければ 0
+    slower() {
+      return levels(this.tick).find(g => g > this.goal + 2) || 0;
     }
     // この重さなら、今の段と間隔のままでよいか(何も変えずに答える)
     fits(w, tick, js = 0) {
@@ -97,14 +156,16 @@
       this.jss.length = 0;
       this.bad = 0;
       this.calm = 0;
+      this.odd.length = 0;
+      this.off = 0;
     }
     work(w, js = 0) {
       if (!(w > 0 && w < 1000)) return;
       this.works.push(w);
       this.jss.push(js);
     }
-    // 遊んでいる間の1コマ。d は前のコマからの ms。段を変えたら true
-    frame(d, auto = true) {
+    // 遊んでいる間の1コマ。d は前のコマからの ms、n は前のコマから何拍か。段か間隔を変えたら true
+    frame(d, auto = true, n = Math.max(1, Math.round(d / this.tick))) {
       this.now += d;
       if (d > 400) {
         this.clear(); // 裏に回っていた・大きな引っかかり: 判断の材料にしない
@@ -115,6 +176,7 @@
       this.stuck = 0;
       this.fresh += d;
       this.dt.push(d);
+      if (n > this.k) this.off = (this.off || 0) + 1;
       if (this.dt.length < WIN) return false;
       const span = this.dt.reduce((s, v) => s + v, 0);
       const mid = quant(this.dt.slice(), 0.5);
@@ -127,13 +189,31 @@
       this.dt.length = 0;
       this.works.length = 0;
       this.jss.length = 0;
+      this.odd.unshift(this.off || 0);
+      this.off = 0;
+      if (this.odd.length > 4) this.odd.length = 4;
+      if (w > 0) {
+        this.w = w;
+        this.wjs = js;
+      }
+      if (this.think && w > 0) {
+        this.think = false;
+        if (!this.save) {
+          const b = this.best(w, js);
+          if (auto) this.rung = Math.max(this.rung, b.rung);
+          this.goal = b.goal;
+          this.clear();
+          return true;
+        }
+      }
 
       // 画面のほうが 30回/秒でしか呼びに来ない(省電力モード)。仕事は間に合っているので、絵は落とさない
       if (this.goal < 20 && low > 29 && mid < 37 && w > 0 && w < T60 * 0.95) {
-        this.tick = T30;
-        this.goal = T30;
-        this.bad = 0;
-        return false;
+        // 拍は変えない: 仕事の長さを見誤っているだけの電話でも、「2拍に1枚」なら必ずそろう
+        this.goal = this.slower() || this.goal;
+        this.slept = true;
+        this.clear();
+        return true;
       }
       // 省電力モードが終わった: 間隔の短いコマが混じり始める
       if (this.tick > 28 && low < 22) {
@@ -149,9 +229,18 @@
       if (late > 0.18 || mid > this.goal * 1.25) {
         this.calm = 0;
         this.bad++;
-        if (!auto) return false;
+        if (!auto) return this.bad >= 3 && this.ease(); // 手で選んだ画質は変えない。間隔だけを、そろうところまで落とす
         // 仕事が軽いのに遅れるのは、絵のせいではない(他のアプリ、読み込みの展開など)
-        if (w > 0 && w < this.goal * 0.55) return false;
+        // ただし続くなら、まぜこぜのまま放っておかず、1つ遅い間隔にそろえる(絵はそのまま)
+        if (w > 0 && w < this.goal * 0.55) {
+          const g = ++this.light >= 3 && !this.save ? this.slower() : 0;
+          if (!g) return false;
+          this.goal = g;
+          this.light = 0;
+          this.clear();
+          return true;
+        }
+        this.light = 0;
         const hasty = this.fresh < 9000;
         if (this.bad < (hasty ? 1 : 3)) return false;
         this.bad = 0;
@@ -162,23 +251,69 @@
         }
         const was = this.rung;
         const g = this.goal;
-        const b = w > 0 ? this.best(Math.max(w, this.goal * ROOM * 1.12), js) : { rung: this.rung + 1, goal: this.goal };
+        const b = w > 0 ? this.best(Math.max(w, this.goal * roomOf(this.goal) * 1.12), js) : { rung: this.rung + 1, goal: this.goal };
         this.goal = Math.max(this.goal, b.goal);
         // 60 → 30 に移る時は、浮いた時間のぶん絵を戻してよい
         this.rung = this.goal > g ? Math.min(was, Math.max(b.rung, was - 3)) : Math.min(LAST, Math.max(was + 1, Math.min(b.rung, was + 3)));
+        this.odd.length = 0;
         return this.rung !== was || this.goal !== g;
       }
       this.bad = 0;
-      if (!auto || w <= 0 || this.rung === 0) return false;
+      this.light = 0;
+      if (!auto) return this.odd.length >= 4 && this.odd.reduce((a, v) => a + v, 0) / (4 * WIN) > ODD && this.ease();
+      // 大きくは遅れないが、ときどき絵がのびる: 段を下げてそろえる。いちばん速い間隔で段が粗くなるくらいなら、遅い間隔へ
+      if (this.odd.length >= 4) {
+        const share = this.odd.reduce((a, v) => a + v, 0) / (4 * WIN);
+        if (share > ODD) {
+          this.odd.length = 0;
+          this.calm = 0;
+          if (this.rose >= 0 && this.now - this.rose < 20000) {
+            this.block[this.rung] = this.now + 120000 * Math.pow(2, Math.min(4, this.fails++));
+            this.rose = -1;
+          }
+          // 1段下げても同じようにのびるなら、重さではなく、間に合わせる余りの問題
+          const g = this.save ? 0 : this.slower();
+          if (g && (this.rung >= GOOD60 || share > this.oddWas * 0.6 || (w > 0 && w < this.goal * 0.4))) {
+            this.goal = this.floor = g;
+            this.floorT = this.now + 180000 * Math.pow(2, Math.min(3, this.floorN++));
+            this.trial = null;
+            this.oddWas = 1;
+            return true;
+          }
+          // 2段下げても良くならないなら、絵の重さのせいではない(他のアプリ、新しい土地の支度)。元の段に戻して、しばらくは触らない
+          if (this.now < this.holdT || this.rung >= LAST || (w > 0 && w < this.goal * 0.25)) return false;
+          const t = this.trial;
+          if (t && share > t.share * 0.6 && this.rung - t.rung >= 2) {
+            this.rung = t.rung;
+            this.trial = null;
+            this.holdT = this.now + 120000;
+            return true;
+          }
+          if (!t || share <= t.share * 0.6) this.trial = { rung: this.rung, share };
+          this.oddWas = share;
+          this.rung++;
+          return true;
+        }
+      }
+      if (w <= 0 || this.rung === 0) return false;
       // 余力が続いたら1段だけ上げる
       const up = this.rung - 1;
-      const room = this.save ? ROOM_SAVE : ROOM;
-      if (js + ((w - js) / COST[this.rung]) * COST[up] < this.goal * room * 0.85 && this.block[up] <= this.now) this.calm += span;
+      const room = this.save ? ROOM_SAVE : this.k > 1 || this.tick < 28 ? roomOf(this.goal) : ROOM;
+      const even = this.odd.length >= 4 && this.odd.reduce((a, v) => a + v, 0) <= WIN * 4 * 0.02;
+      if (even && js + ((w - js) / COST[this.rung]) * COST[up] < this.goal * room * 0.85 && this.block[up] <= this.now) this.calm += span;
       else this.calm = Math.max(0, this.calm - span);
       if (this.calm < 25000) return false;
       this.calm = 0;
       this.rung = up;
       this.rose = this.now;
+      return true;
+    }
+    // 1つ遅い間隔へ移る。もう無ければ false
+    ease() {
+      const g = this.save ? 0 : this.slower();
+      if (!g) return false;
+      this.goal = g;
+      this.clear();
       return true;
     }
     // 重すぎて止まった。n段下げて、しばらくは戻らない
@@ -194,7 +329,8 @@
     saving(on) {
       if (this.save === on) return;
       this.save = on;
-      this.goal = on || this.tick > 28 ? T30 : T60;
+      const L = levels(this.tick);
+      this.goal = on ? L[L.length - 1] : L[0];
       this.clear();
       this.fresh = 0;
     }
@@ -237,7 +373,7 @@
 
   // ---- 端末につなぐ部分 ----
   const KEY = 'beta_astraveil_pace';
-  const VER = 2; // 段の中身を大きく変えたら上げる(覚えた値を捨てる)
+  const VER = 3; // 段の中身を大きく変えたら上げる(覚えた値を捨てる)
   const id = () => `${VER}/${Math.min(screen.width, screen.height)}x${Math.max(screen.width, screen.height)}@${window.devicePixelRatio || 1}`;
   const load = () => {
     try {
@@ -259,7 +395,12 @@
     } catch (e) {} // 保存できない端末では毎回測る
   };
 
-  let lastDraw = 0; // 最後に描いたコマの時刻
+  const beat = new X.Beat();
+  let lastCall = -1; // 前の呼び出しの時刻
+  let veiled = true;
+  let between = 4; // 絵と絵の間に、休む呼び出しが来ているか(来ないのに取っておくと、丸1枚遅れて出る)
+  let gaps1 = false;
+  let spare = 0; // 省電力と見てから、休ませた呼び出しの数
   let n = 0;
   let sync = null; // 終わりを待っている目印
   let syncT = 0;
@@ -327,6 +468,7 @@
     get core() {
       return get();
     },
+    levels,
     // 自動の時の段
     get rung() {
       return get().rung;
@@ -334,22 +476,58 @@
     get goal() {
       return get().goal;
     },
-    // 今回の呼び出しで描くのを休むか(毎秒30回にそろえる時)
+    beat,
+    d: T60, // 今の絵で、世界を進める時間(ms)。skip() が false を返すたびに決まる
+    // 今回の呼び出しで描くのを休むか。描く時は、進める時間を d に置く
     skip(now) {
       const c = get();
-      if (!G.R3D || !G.R3D.full || c.goal < 20 || c.tick > 28) {
-        lastDraw = now;
+      const gap = now - lastCall;
+      lastCall = now;
+      if (!G.R3D || !G.R3D.full || G.R3D.busy || veiled) {
+        // 幕の裏と、軽い3Dでは、呼ばれるたびに描く
+        veiled = !!(G.R3D && G.R3D.busy);
+        if (X.post) X.post.due = null;
+        this.d = beat.raw(now);
         return false;
       }
-      if (now - lastDraw < c.goal - c.tick * 0.6) return true;
-      lastDraw = now;
+      if (beat.watch(gap, c.w > 0 && c.w < 14)) c.beatIs(beat.b);
+      if (Math.abs(c.tick - beat.b) > 0.05) beat.set(c.tick);
+      beat.k = c.k;
+      if (beat.early(now)) {
+        gaps1 = true;
+        if (X.post && X.post.due && beat.eve(now)) this.show();
+        if (c.slept && ++spare > 60) c.awake();
+        return true;
+      }
+      if (beat.n >= c.k && gap > beat.b * 1.5) spare = 0;
+      if (X.post && X.post.due) this.show(); // 出しそびれた絵。抜かさず、先に出す
+      between = gaps1 ? Math.min(6, between + 1) : Math.max(0, between - 2);
+      gaps1 = false;
+      this.d = beat.take(now);
       return false;
+    },
+    // 画面に出すのを、次の絵の直前の拍まで待つか。main.js が、描く直前に1度だけ plan() で決める(絵の途中で変わらないように)
+    hold: false,
+    plan() {
+      const m = G.game.mode;
+      return (this.hold = !!core && core.k > 1 && between > 1 && !veiled && !G.R3D.busy && !X.noHold && G.game.modeStack[0] === 'play' && (m === 'play' || m === 'dialog') && !(X.stage && X.stage.k > 0));
+    },
+    flip: null, // 取っておいた文字と印を、絵と同時に出す(main.js)
+    show() {
+      X.post.show();
+      if (this.flip) this.flip();
+    },
+    // 幕の裏で、何も描かない呼び出しの時刻の列から、画面の拍を決める。拍(ms)を返す
+    tick(times) {
+      const b = beat.measure(times);
+      if (b) get().beatIs(b);
+      return b;
     },
     // 描き終えた直後に呼ぶ。t0 = 描き始めた時刻、d = 前のコマからの ms
     frame(t0, d) {
       const c = get();
       c.saving(!!G.settings.fps30);
-      if (c.frame(d, auto())) keep();
+      if (c.frame(d, auto(), beat.n + (beat.slip ? 1 : 0))) keep();
       if (++n % 9 || sync || !X.gl || !X.gl.fenceSync || X.lost || X.quiet) return;
       const h = X.gl.fenceSync(X.gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       if (!h) return;
@@ -360,11 +538,6 @@
       syncRung = c.rung;
       setTimeout(poll, 2);
     },
-    fits(w, tick, js) {
-      const c = get();
-      if (auto()) return c.fits(w, tick, js);
-      return c.known && !(tick > 0 && Math.abs(tick - c.tick) > 6) && c.goal === (c.save || c.tick > 28 || w > T60 * 0.92 ? T30 : T60);
-    },
     // 幕の裏の計測。w = 1コマの ms、tick = 何もしない時の呼び出し間隔
     tune(w, tick, js) {
       const c = get();
@@ -373,7 +546,8 @@
         // 手で選んだ画質は変えず、描く間隔だけを合わせる
         const r = c.rung;
         if (tick > 0) c.tick = tick;
-        c.goal = c.save || c.tick > 28 || w > T60 * 0.92 ? T30 : T60;
+        const L = levels(c.tick);
+        c.goal = c.save ? L[L.length - 1] : L.find(g => w < g * 0.92) || L[L.length - 1];
         c.rung = r;
         c.clear();
         return false;
@@ -381,6 +555,12 @@
       const m = c.tune(w, tick, js);
       keep();
       return m;
+    },
+    fits(w, tick, js) {
+      const c = get();
+      if (auto()) return c.fits(w, tick, js);
+      const L = levels(c.tick);
+      return c.known && !(tick > 0 && Math.abs(tick - c.tick) > 6) && c.goal === (c.save ? L[L.length - 1] : L.find(g => w < g * 0.92) || L[L.length - 1]);
     },
     clear() {
       get().clear();

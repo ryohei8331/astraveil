@@ -187,6 +187,34 @@ void main(){
         gl.clearColor(0, 0, 0, 1);
         gl.clear(gl.COLOR_BUFFER_BIT);
       }
+      this.due = null;
+      // 何拍に1枚の時は、画面に出す最後のひと塗りを、次の絵の直前の拍まで取っておく(pace.js の skip が show を呼ぶ)。
+      // 仕事が1拍に間に合ったり間に合わなかったりしても、画面に出る間隔は、いつも同じになる
+      const last = () => this.last(src, outW, outH, q, bloom, amt);
+      if (X.pace && X.pace.hold) {
+        this.due = last;
+        gl.flush(); // 絵の仕事は、待たずに始めさせる
+      } else last();
+      gl.depthMask(true);
+      gl.enable(gl.DEPTH_TEST);
+    },
+    due: null,
+    show() {
+      const f = this.due;
+      this.due = null;
+      if (f && X.ok && !X.lost) {
+        f();
+        X.gl.depthMask(true);
+        X.gl.enable(X.gl.DEPTH_TEST);
+      }
+    },
+    // 画面に出す、最後のひと塗り
+    last(src, outW, outH, q, bloom, amt) {
+      const gl = X.gl,
+        e = X.env;
+      gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.BLEND);
+      gl.depthMask(false);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, outW, outH);
       pComp.use();
@@ -199,8 +227,6 @@ void main(){
       pComp.set('uSh', e.cur.sh);
       pComp.set('uHi', e.cur.hi);
       X.drawFS();
-      gl.depthMask(true);
-      gl.enable(gl.DEPTH_TEST);
     },
   });
 })();

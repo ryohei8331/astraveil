@@ -238,7 +238,6 @@
     debris(e, x, y, z, dx, dz, k);
     lamp(x, y + 0.2, z, 1.5, 1.05, 0.6, 3.2 * k, 0.13);
     hold(crit ? 0.075 : p.attackStep === 3 ? 0.06 : G.DATA.items[p.equipment.weapon] && G.DATA.items[p.equipment.weapon].big ? 0.055 : 0.036); // 大剣は一撃ごとに重く止まる
-    if (X.camera.kick) X.camera.kick(sx * 0.5 + dx * 0.5, sy * 0.4, sz * 0.5 + dz * 0.5, crit ? 0.055 : p.attackStep === 3 ? 0.042 : 0.02);
   };
 
   // ======== 爆ぜる・砕ける ========
@@ -1029,11 +1028,8 @@
     }
   };
 
-  // 敵の危険の印。カメラにも知らせて、円が画面に入るようにしてもらう
-  const danger = (type, x, y, z, r, u, a, ang, seed, p0 = 0) => {
-    mark(type, x, y, z, r, u, a, ang, 1, 1, 1, seed, p0);
-    if (X.camera.alert) X.camera.alert(x, z, r);
-  };
+  // 敵の危険の印
+  const danger = (type, x, y, z, r, u, a, ang, seed, p0 = 0) => mark(type, x, y, z, r, u, a, ang, 1, 1, 1, seed, p0);
 
   // ======== 範囲攻撃 ========
   // ゲームの物に名前がないので、持っている値の組み合わせで見分ける。合わないものは0(2Dのまま)
@@ -1269,8 +1265,6 @@
       if (strong) mark(M.lane, x + dx * (skip + len / 2), y, z + dz * (skip + len / 2), len / 2, u * 1.02, 0.9 * Math.min(1, u * 5), e.lungeDir, 1, 1, 1, m.seed, (half * 0.85) / (len / 2));
       else mark(M.lane, x + (dx * len) / 2, y, z + (dz * len) / 2, len / 2, u, (0.85 - 0.5 * (X.env.night || 0)) * Math.min(1, u * 6), e.lungeDir, 1, 1, 1, m.seed, (half * 0.8) / (len / 2), 1);
       tell(e, x, z, dx, dz, u, strong);
-      // 主人公に届く突進なら、道すじが見えるようカメラにも知らせる
-      if (strong && dh / T < len + 1.5) X.camera.alert(x + (dx * len) / 2, z + (dz * len) / 2, Math.min(3, len * 0.5));
     }
     if (e.state === 'lunge' && m.was === 'windup') puff(x, y, z, 0.6, 5);
     m.was = e.state;

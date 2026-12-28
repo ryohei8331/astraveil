@@ -8,7 +8,6 @@ G.cutin = (() => {
     if (!def) return;
     S = { def, t: 0, dur: DUR };
     G.fx.flash(def.unique ? '#c9a0ff' : '#ffd0d0', 0.5);
-    G.fx.shake(6);
     G.audio.sfx(def.unique ? 'howl' : 'roar');
   };
 

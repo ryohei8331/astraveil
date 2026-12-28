@@ -3,14 +3,14 @@
 // 途中で閉じても旗 ending_due が残るので、次に開いた時に頭から見られる。もう一度見るときはアーカイヴ層の書架から。
 G.Ending = (() => {
   const T = 1.6; // 1マス(m)
-  // 1場面: 土地・主人公の立ち位置(マス)・向き(度: 0東 90南)・時刻(0..1)・カメラの出発点と到着点(主人公から m: 横x, 高さ, 縦z)・見る先
+  // 1場面: 土地・主人公の立ち位置(マス)・向き(度: 0東 90南)・時刻(0..1)・カメラの場所(主人公から m: 横x, 高さ, 縦z。動かさない。勝手に動く絵は酔う)・見る先
   const SHOTS = [
-    { zone: 'alba_field', at: [7, 13], face: 0, f: 0.262, from: [-5.2, 1.5, 2.2], to: [-3.4, 2.6, 0.8], look: [5, 1.5, -0.6], text: ['はじまりは、木の剣と、黒パンが三つ。'] },
-    { zone: 'crystal_cliff', at: [28, 23], face: 205, f: 0.42, from: [5.6, 1.3, 1.6], to: [5.0, 2.0, 2.2], look: [-2.7, 1.2, -2.2], text: ['眠る水晶を起こさぬように、', '息をひそめて歩いた道。'] },
-    { zone: 'lunaria', at: [9, 12], face: -71, f: 0.9, moon: true, from: [-1.0, 0.9, 4.4], to: [-2.4, 1.3, 5.4], look: [2.4, 2.9, -6], text: ['満ちた月の庭で、', '刃を置くことを知った。'] },
-    { zone: 'tenkan_peak', at: [14, 19], face: -90, f: 0.36, from: [3.4, 3.6, 5.4], to: [-1.6, 2.2, 5.8], look: [0, 1.8, -5], text: ['空にいちばん近い場所で、', '竜に、選んだわけを問われた。'] },
-    { zone: 'quinsia', at: [21, 14], face: -120, f: 0.735, from: [0.8, 1.4, 4.6], to: [2.4, 2.6, 4.6], look: [-3.4, 1.6, -5], text: ['海の底の声を聴いて、', 'また、陸へ帰ってきた。'] },
-    { zone: 'alba_town', at: [12, 13], face: -90, f: 0.3, from: [0.6, 1.5, 4.2], to: [0.4, 3.3, 7.6], look: [0, 1.7, -5], end: true, text: ['そして、いつもの朝が来る。'] },
+    { zone: 'alba_field', at: [7, 13], face: 0, f: 0.262, eye: [-3.4, 2.6, 0.8], look: [5, 1.5, -0.6], text: ['はじまりは、木の剣と、黒パンが三つ。'] },
+    { zone: 'crystal_cliff', at: [28, 23], face: 205, f: 0.42, eye: [5.0, 2.0, 2.2], look: [-2.7, 1.2, -2.2], text: ['眠る水晶を起こさぬように、', '息をひそめて歩いた道。'] },
+    { zone: 'lunaria', at: [9, 12], face: -71, f: 0.9, moon: true, eye: [-2.4, 1.3, 5.4], look: [2.4, 2.9, -6], text: ['満ちた月の庭で、', '刃を置くことを知った。'] },
+    { zone: 'tenkan_peak', at: [14, 19], face: -90, f: 0.36, eye: [-1.6, 2.2, 5.8], look: [0, 1.8, -5], text: ['空にいちばん近い場所で、', '竜に、選んだわけを問われた。'] },
+    { zone: 'quinsia', at: [21, 14], face: -120, f: 0.735, eye: [2.4, 2.6, 4.6], look: [-3.4, 1.6, -5], text: ['海の底の声を聴いて、', 'また、陸へ帰ってきた。'] },
+    { zone: 'alba_town', at: [12, 13], face: -90, f: 0.3, eye: [0.4, 3.3, 7.6], look: [0, 1.7, -5], end: true, text: ['そして、いつもの朝が来る。'] },
   ];
   const IN = 1.1, OUT = 0.8, HOLD = 6.2, DARK = 1.1;
   let S = null; // { i, phase: 'dark'|'show'|'out', t, k(幕の濃さ), t0(元の時刻) }
@@ -67,15 +67,13 @@ G.Ending = (() => {
     leave();
   };
 
-  const e3 = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
   const aim = () => {
     const c = C();
     if (!c || !S || S.i < 0 || !(G.R3D && G.R3D.active() && G.R3D.full)) return;
     const s = SHOTS[S.i], W = G.gfx.world, p = G.player, x = p.x / 20, z = p.y / 20;
-    const y = W.standAt ? W.standAt(x, z) : 0, span = s.end ? 14 : HOLD + IN;
-    const k = e3(S.phase === 'dark' ? 0 : S.clock / span);
+    const y = W.standAt ? W.standAt(x, z) : 0;
     const wide = c.aspect > 1 ? 1 : 1.12; // 縦画面では少し引く
-    const pos = [0, 1, 2].map(i => s.from[i] + (s.to[i] - s.from[i]) * k);
+    const pos = [...s.eye];
     pos[0] = pos[0] * wide + x; pos[2] = pos[2] * wide + z; pos[1] += y;
     pos[1] = Math.max(pos[1], W.anyHeight(pos[0], pos[2]) + 0.6);
     c.override = { pos, target: [x + s.look[0], y + s.look[1], z + s.look[2]] };

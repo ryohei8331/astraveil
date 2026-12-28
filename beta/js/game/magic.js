@@ -140,7 +140,7 @@ G.Magic = (() => {
         this.t += dt;
         if (this.t >= 0.5 && !this.hit) {
           this.hit = true;
-          G.audio.sfx('thunder'); G.fx.shake(7); G.fx.flash('#fffbe0', 0.16);
+          G.audio.sfx('thunder'); G.fx.flash('#fffbe0', 0.16);
           G.fx.burst(tx, ty, '#f5e663', 20, 190); G.fx.ring(tx, ty, '#f5e663', 60, 0.4);
           for (const e of G.world.hitNear(tx, ty, 55, x => x.kind === 'enemy' && !x.dead)) {
             G.Combat.playerHit(e, { magic: true, raw: dmg, element: 'volt' });

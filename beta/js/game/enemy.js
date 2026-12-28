@@ -101,7 +101,7 @@ G.Enemy = (() => {
         this.t += dt;
         if (this.t >= WAIT && !this.hit) {
           this.hit = true;
-          G.fx.shake(6); G.fx.burst(x, y, e.def.color || '#9aa3b2', 16, 150); G.audio.sfx('thunder');
+          G.fx.burst(x, y, e.def.color || '#9aa3b2', 16, 150); G.audio.sfx('thunder');
           const p = G.player;
           if (!p.dead && G.U.dist(x, y, p.x, p.y) < R) G.Combat.hitPlayer(e.atk, { from: e.def.name, label: e.def.ai === 'boss_snake' ? '毒の吐きつけ' : '地を裂く一撃', aoe: true });
           if (e.def.ai === 'boss_snake') spawnPoisonPool(x, y, e.atk * 0.25);
@@ -352,7 +352,7 @@ G.Enemy = (() => {
         if (e.burrowT <= 0) {
           // 突き上げ
           e.burrowed = false; e.untargetable = false;
-          G.fx.shake(5); G.fx.ring(e.x, e.y, '#6b5b3a', 50, 0.4); G.audio.sfx('roar');
+          G.fx.ring(e.x, e.y, '#6b5b3a', 50, 0.4); G.audio.sfx('roar');
           if (G.U.dist(e.x, e.y, p.x, p.y) < 48) {
             G.Combat.hitPlayer(e.atk * 1.6, { from: e.def.name, label: '突き上げ' });
           }
@@ -516,7 +516,7 @@ G.Enemy = (() => {
       e.sweepOn = e.sweepCd < 1;
       if (e.sweepCd <= 0) {
         e.sweepCd = 7; e.sweepOn = false;
-        G.fx.ring(e.x, e.y, '#a3e07e', 100, 0.5); G.fx.shake(6); G.audio.sfx('roar');
+        G.fx.ring(e.x, e.y, '#a3e07e', 100, 0.5); G.audio.sfx('roar');
         const p = G.player;
         if (G.U.dist(e.x, e.y, p.x, p.y) < 105) {
           G.Combat.hitPlayer(e.atk * 1.3, { from: e.def.name, label: '尾薙ぎ', aoe: true });
@@ -598,7 +598,7 @@ G.Enemy = (() => {
       if (ratio < 0.4 && !e.horseSummoned) {
         e.horseSummoned = true;
         G.ui.toast('亜空間が裂け、機馬が疾駆する!');
-        G.audio.sfx('warp'); G.fx.shake(8);
+        G.audio.sfx('warp');
         const h = create('mech_horse', e.x + 60, e.y, {});
         if (h) {
           h.aggro = true; h.target = G.player; h.rider = e;
@@ -767,7 +767,7 @@ G.Enemy = (() => {
         if (this.def.ai === 'dragon' && !this.hostile) {
           this.hostile = true; this.aggro = true; this.target = G.player;
           G.ui.toast('「——良イ。選ンダノハ汝ダ。ナラバ調停者トシテ、全力デ応エヨウ」');
-          G.audio.sfx('roar'); G.fx.shake(9);
+          G.audio.sfx('roar');
           bossStart(this);
         }
         if (this.guarded && o && !o.critLock) this.hp += Math.min(this.hpMax - this.hp, 0); // 表示用のみ

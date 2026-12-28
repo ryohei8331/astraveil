@@ -138,7 +138,6 @@ G.Player = (() => {
         this.x = inTile(this.lastSafe.x); this.y = inTile(this.lastSafe.y);
         // 倒しっぱなしのスティックで落ち続けないよう、一度離すまで縁で止まる(world.isSolidForが参照)
         this.dodgeT = 0; this.staggerT = 0.5; this.invulnT = Math.max(this.invulnT, 1); this.pitGuard = true;
-        G.fx.shake(6);
         G.fx.float(this.x, this.y - 30, text, { color: '#8fd0ff', size: 12 });
         if (dmg > 0) G.Combat.hitPlayer(dmg, { pure: true, label: '落下' });
         else G.fx.float(this.x, this.y - 48, 'ノーダメージ!', { color: '#7ee0a3', size: 13 });
@@ -223,7 +222,6 @@ G.Player = (() => {
             if (Math.abs(diff) > Math.PI * 0.56) { // 急旋回 → 転倒(慣性駆動のリスク)
               this.dodgeT = 0; this.staggerT = 0.6;
               G.fx.float(this.x, this.y - 30, '転倒!', { color: '#ff6b6b' });
-              G.fx.shake(4);
             } else this.dodgeDir += G.U.clamp(diff, -2.4 * pdt, 2.4 * pdt);
           }
           G.world.walk(this, dx, dy);
@@ -404,7 +402,6 @@ G.Player = (() => {
             G.Combat.playerHit(e, { mult: stepMul });
           }
         }
-        if (this.attackStep === 3) { G.fx.shake(2); }
         this.swingFxT = 0.18;
       },
 

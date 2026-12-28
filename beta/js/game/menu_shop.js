@@ -138,7 +138,7 @@ G.BoardPage = (() => {
   // lines: '【見出し】本文' の配列
   const manual = lines => { S.lines = lines; enter(); };
   const plain = s => (T.plain ? T.plain(s) : s);
-  const ICON = [['移動', 'finger'], ['見回す', 'eye'], ['攻撃', 'attack'], ['回避', 'dodge'], ['魔法', 'magic'], ['属性', 'fire'], ['スキル', 'star'], ['調べる', 'interact'], ['視点', 'camera'], ['カメラ', 'camera'], ['仲間', 'paw'], ['メニュー', 'menu'], ['夜と月', 'moon'], ['回復', 'potion'], ['SOS', 'sos']];
+  const ICON = [['移動', 'finger'], ['見回す', 'eye'], ['目で追う', 'eye'], ['攻撃', 'attack'], ['回避', 'dodge'], ['魔法', 'magic'], ['属性', 'fire'], ['スキル', 'star'], ['調べる', 'interact'], ['視点', 'camera'], ['カメラ', 'camera'], ['仲間', 'paw'], ['メニュー', 'menu'], ['夜と月', 'moon'], ['回復', 'potion'], ['SOS', 'sos']];
   const TAG = { 攻略Wiki: C.teal, 都市伝説: C.violet, クラン募集: C.gold, 緊急: C.coral };
 
   // 札: 見出し(色つきの札+題)と本文。高さを返す

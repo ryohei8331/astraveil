@@ -1171,10 +1171,9 @@ void main(){
   let dist = DIST;
   const updateCamera = (w, h) => {
     const p = G.player;
-    const sh = G.fx.shakeOffset;
     dist = DIST * G.U.clamp(0.86 / (w / h), 1, 1.45);
     const cy = Math.sin(PITCH) * dist, cz = Math.cos(PITCH) * dist;
-    const ctr = [p.x + sh.x, 10 + groundAt(p.x, p.y), p.y + sh.y];
+    const ctr = [p.x, 10 + groundAt(p.x, p.y), p.y];
     const eye = [ctr[0], ctr[1] + cy, ctr[2] + cz];
     const aspect = w / h, f = 1 / Math.tan(FOVY / 2);
     const vp = M4.mul(M4.persp(FOVY, aspect, 90, 2600), M4.lookAt(eye, ctr, [0, 1, 0]));

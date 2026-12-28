@@ -1,8 +1,8 @@
 'use strict';
-// 演出: ダメージ数値・パーティクル・画面揺れ・ヒットストップ
+// 演出: ダメージ数値・パーティクル・ヒットストップ。画面は揺らさない(酔うため。tests/calm.js が見張る)
 G.fx = (() => {
   const floats = [], parts = [];
-  let shakeT = 0, shakeMag = 0, freezeT = 0;
+  let freezeT = 0;
   let flashCol = '#fff', flashA = 0;
   let ambT = 0;
 
@@ -42,7 +42,6 @@ G.fx = (() => {
   const ring = (x, y, color, maxR = 40, life = 0.35) => {
     parts.push({ x, y, vx: 0, vy: 0, r: 4, maxR, color, life, t: 0, ring: true, grav: 0 });
   };
-  const shake = m => { shakeMag = Math.max(shakeMag, m); shakeT = Math.max(shakeT, 0.25); };
   const hitstop = t => { freezeT = Math.max(freezeT, t); };
   const flash = (color, a) => { flashCol = color; flashA = Math.max(flashA, a); };
 
@@ -80,7 +79,6 @@ G.fx = (() => {
 
   const update = dt => {
     if (freezeT > 0) freezeT -= dt;
-    if (shakeT > 0) { shakeT -= dt; if (shakeT <= 0) shakeMag = 0; }
     if (flashA > 0) flashA = Math.max(0, flashA - dt * 1.6);
     for (let i = floats.length - 1; i >= 0; i--) {
       const f = floats[i]; f.t += dt; f.y += f.vy * dt; f.vy *= 0.92;
@@ -144,14 +142,9 @@ G.fx = (() => {
     });
   };
   return {
-    float, burst, ring, shake, hitstop, update, draw, drawProjected, clear,
-    flash, ambientUpdate,
+    float, burst, ring, hitstop, update, draw, drawProjected, clear,
+    flash, ambientUpdate, moving: [floats, parts], // moving: 刻みの間をうめる物(gfx/beat.js)
     get flashInfo() { return { color: flashCol, a: flashA }; },
     get freeze() { return freezeT > 0; },
-    get shakeOffset() {
-      return shakeT > 0
-        ? { x: G.U.rnd(-shakeMag, shakeMag), y: G.U.rnd(-shakeMag, shakeMag) }
-        : { x: 0, y: 0 };
-    },
   };
 })();

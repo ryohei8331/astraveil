@@ -5,7 +5,7 @@ G.VERSION = '3.0.0';
 // 恒久設定(セーブとは別枠)
 G.settings = (() => {
   const BEST = { bloom: true, shadows: true, maxDpr: 1.25 }; // 自動の画質のはじまり
-  let s = { render3d: true, gfx: 'full', showGuide: true, ...BEST, quality: 'auto', fps30: false, sound: true, textSpeed: 'normal' };
+  let s = { render3d: true, gfx: 'full', showGuide: true, ...BEST, quality: 'auto', fps30: false, sound: true, textSpeed: 'normal', cam: 'self' };
   let kept = {};
   try { kept = JSON.parse(localStorage.getItem('beta_astraveil_settings') || '{}') || {}; } catch (e) { }
   Object.assign(s, kept);
@@ -15,7 +15,7 @@ G.settings = (() => {
     try {
       localStorage.setItem('beta_astraveil_settings', JSON.stringify({
         render3d: s.render3d, gfx: s.gfx, showGuide: s.showGuide, bloom: s.bloom, shadows: s.shadows,
-        quality: s.quality, maxDpr: s.maxDpr, fps30: s.fps30, sound: s.sound, textSpeed: s.textSpeed, v: 3,
+        quality: s.quality, maxDpr: s.maxDpr, fps30: s.fps30, sound: s.sound, textSpeed: s.textSpeed, cam: s.cam, camAsked: s.camAsked, v: 3,
       }));
     } catch (e) { }
   };
@@ -146,7 +146,6 @@ G.game = {
     this.deathCause = cause;
     this.deathMsg = G.DATA.flavor ? G.U.choice(G.DATA.flavor.deathMessages) : null;
     G.audio.sfx('die');
-    G.fx.shake(9);
     G.ui.chat(`[SYSTEM] ${p.name} が ${cause} に倒されました`);
     G.title.S.deadT = 0;
     this.pushMode('dead');
@@ -229,7 +228,9 @@ G.game = {
   const B = window.BOOT;
   if (B && B.bad.length) return; // 届かなかったファイルがある。欠けたまま始めず、index.html の見張りに任せる
   const canvas = document.getElementById('game');
-  const ctx = canvas.getContext('2d');
+  const front = canvas.getContext('2d');
+  let ctx = front; // いま描いている面。3Dの絵を1拍取っておく端末では、文字と印も裏の面に描いておき、絵と同時に出す(pace.js の hold)
+  let back = null;
   let dpr = 1, sizeKey = '';
 
   const resize = () => {
@@ -248,6 +249,23 @@ G.game = {
     sizeKey = key;
     canvas.width = G.game.vw * dpr; canvas.height = G.game.vh * dpr;
     canvas.style.width = G.game.vw + 'px'; canvas.style.height = G.game.vh + 'px';
+  };
+  // 裏の面を、表へ写す
+  const flip = () => {
+    front.setTransform(1, 0, 0, 1, 0, 0);
+    front.globalCompositeOperation = 'copy';
+    front.drawImage(back.canvas, 0, 0);
+    front.globalCompositeOperation = 'source-over';
+  };
+  // 今度の絵を描く面を選ぶ
+  const surface = () => {
+    const P = G.gfx.pace;
+    ctx = front;
+    if (!P.plan()) return;
+    if (!back) { back = document.createElement('canvas').getContext('2d'); P.flip = flip; }
+    const c = back.canvas;
+    if (c.width !== canvas.width || c.height !== canvas.height) { c.width = canvas.width; c.height = canvas.height; }
+    ctx = back;
   };
   G.game.reresize = resize;
   window.addEventListener('resize', resize);
@@ -270,7 +288,7 @@ G.game = {
   window.addEventListener('pagehide', onHide);
 
   const STEP = 1 / 60;
-  let last = performance.now(), acc = 0, prevMode = '';
+  let last = performance.now(), acc = STEP / 2, prevMode = ''; // acc を半刻みから始める: 拍ちょうどの画面で、進む刻みの数が 0 と 2 に揺れない
 
   const update = dt => {
     const g = G.game;
@@ -370,8 +388,7 @@ G.game = {
       } else {
         if (G.R3D) G.R3D.hide();
         ctx.fillStyle = '#05060a'; ctx.fillRect(0, 0, w, h);
-        const shake = G.fx.shakeOffset;
-        const cam = { x: G.cam.x + shake.x, y: G.cam.y + shake.y };
+        const cam = G.cam;
         G.world.draw(ctx, cam, w, h);
         G.fx.draw(ctx, cam);
         // 昼夜・ダンジョンの闇(2Dモードのみ。3Dはフォグと空色で表現)
@@ -391,6 +408,7 @@ G.game = {
       }
       if (G.weather) G.weather.draw(ctx, w, h); // 天候(HUDの下)
       if (g.mode !== 'ending' && !(G.Boss && G.Boss.hush)) G.ui.draw(ctx, w, h);
+      if (g.mode === 'play' || g.mode === 'dialog') G.Gaze.draw(ctx, w, h, g.frameDt || 1 / 60);
     } else {
       ctx.fillStyle = '#05060a'; ctx.fillRect(0, 0, w, h);
     }
@@ -422,31 +440,39 @@ G.game = {
 
   // 自動品質デグレード: 平均フレームが重い→段階的に機能を落とす
   let ftAvg = 16.7, degStage = 0, degCooldown = 3;
+  // 絵の時刻は、画面の拍にそろえて進める(gfx/beat.js, pace.js)。世界は 1/60 秒ずつ進め、間は X.blend でうめる
   const loop = now => {
     requestAnimationFrame(loop); // 先に次のフレームを予約する(途中で何が起きてもループは続く)
-    if (G.gfx && G.gfx.pace && G.gfx.pace.skip(now)) return; // 毎秒30回にそろえて描く端末・設定では、1回おきに休む
+    const X = G.gfx;
+    X.callT = now;
+    if (X.pace.skip(now)) return; // 何拍かに1枚と決めた端末では、間の拍を休む
     const raw = Math.max(0, (now - last) / 1000); // 時計が戻っても、借りを作って止まらない
     if (G.settings.fps30 && !(G.R3D && G.R3D.full) && now >= last && now - last < 28) return; // 軽い3D・2Dでも、毎秒30コマの設定を守る
-    acc += Math.min(0.25, raw); last = now;
-    G.game.frameDt = Math.min(0.1, raw); // 描画用の、止まらない時間
+    const pic = Math.min(0.25, G.R3D && G.R3D.full ? X.pace.d / 1000 : raw); // 今の絵で進む時間
+    acc += pic; last = now;
+    X.picDt = pic;
+    G.game.frameDt = Math.min(0.1, pic); // 描画用の、止まらない時間
     ftAvg = ftAvg * 0.92 + raw * 1000 * 0.08;
     while (acc >= STEP) {
       acc -= STEP;
+      X.blend.keep();
       try { update(STEP); } catch (e) { G.game.reportError(e); }
       G.input.endFrame();
     }
     const t0 = performance.now();
-    try { render(); } catch (e) {
+    surface();
+    try { X.blend.show(acc / STEP); render(); } catch (e) {
       G.game.reportError(e);
       // 途中で止まった描画の状態(透明度・合成方法)を次のフレームに残さない
       for (let i = 0; i < 16; i++) ctx.restore();
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.textAlign = 'left';
-    }
+    } finally { X.blend.back(); }
+    if (ctx !== front && !X.post.due) flip(); // 3Dの絵が取っておかれなかった(描けなかった)
     if (B && !B.shown) B.done();
-    if (G.input.updateCamera) G.input.updateCamera(Math.min(0.05, raw));
+    if (G.input.updateCamera) G.input.updateCamera(Math.min(0.1, pic));
     // auto品質: 重いときだけ、知らせずに少しずつ軽くする
     if (G.R3D && G.R3D.full) { // フル3D: 段は gfx/pace.js が決める(設定は書き換えない)
-      if (G.gfx.pace && G.game.mode === 'play' && G.R3D.active() && !G.R3D.busy) G.gfx.pace.frame(t0, raw * 1000);
+      if (['play', 'dialog'].includes(G.game.mode) && G.R3D.active() && !G.R3D.busy) X.pace.frame(t0, raw * 1000);
     } else if (G.settings.quality === 'auto' && G.R3D && G.R3D.ok && G.game.mode === 'play') {
       degCooldown -= raw;
       if (ftAvg > 36 && degCooldown <= 0 && degStage < 3) {

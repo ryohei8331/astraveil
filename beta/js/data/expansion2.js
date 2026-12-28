@@ -246,7 +246,7 @@
     if (last && !e.purge) {
       e.purge = 1; e.purgeCd = 1.2;
       G.ui.toast('「最終処理を開始します——全記録、消去」');
-      G.audio.sfx('roar'); G.fx.shake(8); G.fx.ring(e.x, e.y, '#ff8a7a', 160, 0.9);
+      G.audio.sfx('roar'); G.fx.ring(e.x, e.y, '#ff8a7a', 160, 0.9);
     }
     if (e.purge) {
       e.purgeCd -= dt;
@@ -265,7 +265,7 @@
               if (this.t >= WAIT && !this.hit) {
                 this.hit = true;
                 G.fx.burst(zx, zy, '#94ecd8', 9, 150);
-                if (i === 0 && j === 0 || i === 1 && j === 0) { G.fx.shake(5); G.audio.sfx('thunder'); }
+                if (i === 0 && j === 0 || i === 1 && j === 0) { G.audio.sfx('thunder'); }
                 if (G.U.dist(zx, zy, p.x, p.y) < 44) G.Combat.hitPlayer(e.atk * 1.5, { from: e.def.name, label: '全消去', aoe: true });
               }
               if (this.t > WAIT + 0.2) this.dead = true;

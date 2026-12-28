@@ -110,7 +110,7 @@ G.Hints = (() => {
   const update = dt => {
     const p = P();
     if (!p || p.tutorDone || G.game.mode !== 'play' || p.dead) return;
-    if (G.R3D && G.R3D.busy) return;
+    if ((G.R3D && G.R3D.busy) || G.Gaze.asking) return; // 視点を選ぶ札(gaze.js)が出ている間は待つ
     p.hints = p.hints || {};
     S.scan -= dt;
     if (S.scan <= 0) { S.scan = 0.2; look(); }

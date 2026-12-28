@@ -1156,9 +1156,13 @@ ${X.TILE_OUT}`;
   // ======== シェーダ ========
   const VS = `
 #include <frame>
+#include <util>
+#include <wind>
+#include <ground>
 in vec3 aPos; in vec4 aNrm; in vec2 aUV; in vec4 aCol; in vec4 aMat;
 in vec4 iA,iB,iC,iD;
 uniform float uInst; // 1=同じ形をたくさん置く描き方(置き場所を iA〜iC、色かけを iD で渡す)
+uniform vec2 uGone; // x 丸ごと消える度合い(門など) y 視線をよけて、下の 1m を残して退く度合い(家・石像)
 out vec4 vI;
 out vec3 vP; out vec4 vN; out vec2 vT; out vec4 vC; out vec4 vM; out vec3 vL;
 void main(){
@@ -1174,6 +1178,10 @@ void main(){
     if(aMat.y>4.5) p.xz+=w*fx*(.10+.12*s); else { p.xz+=w*fx*(.22+.20*s); p.y+=fx*.05*s; n=normalize(n+vec3(w.x,0.,w.y)*fx*.7*cos(uTime*2.3+ph)); }
   }
   vP=p; vN=vec4(n,aNrm.w); vT=aUV; vC=aCol; vM=aMat;
+#ifndef DEPTH
+  // 視線をよけて退く家: 前半で 1m より上が薄れて消え、後半は、0.9m までつぶした屋根がふたとして現れる(中がからっぽに見えないように。動いて下りる所は見せない)
+  if(uGone.y>.5){ float b=max(textureLod(uHeightMap,mapUV(p.xz),0.).r,uHero.y)+.88; if(p.y>b) p.y=b+(p.y-b)*.015; vP=p; }
+#endif
 #ifdef DEPTH
   gl_Position=uShadowVP*vec4(p,1.);
 #else
@@ -1186,7 +1194,7 @@ void main(){
 #include <ground>
 #include <dissolve>
 #include <output>
-uniform highp sampler2DArray uPMat; uniform sampler2D uSign; uniform float uLamp, uGone, uInst;
+uniform highp sampler2DArray uPMat; uniform sampler2D uSign; uniform float uLamp, uInst; uniform vec2 uGone;
 in vec3 vP; in vec4 vN; in vec2 vT; in vec4 vC; in vec4 vM; in vec3 vL;
 in vec4 vI;
 vec2 turn(vec2 v, float a){ float c=cos(a), s=sin(a); return vec2(c*v.x-s*v.y,s*v.x+c*v.y); }
@@ -1196,13 +1204,14 @@ vec3 perturb(vec3 N, vec2 n, float k){
   return normalize(N+(T*n.x+B*n.y)*inversesqrt(m)*k);
 }
 void main(){
-  if(uGone>0. && ign(gl_FragCoord.xy)<uGone) discard;
-  if(uInst>.5 && ign(gl_FragCoord.xy)>=vI.w+.001) discard;
-  dissolve(vP);
+  if(uGone.x>0. && ign(gl_FragCoord.xy)<uGone.x) discard;
+  float gh=vP.y-textureLod(uHeightMap,mapUV(vP.xz),0.).r, low=lowKeep(vP,vP.y-gh);
+  if(uGone.y>0.){ float up=1.-low; if(uGone.y>.5){ up=smoothstep(.84,.88,vP.y-max(vP.y-gh,uHero.y)); low=1.; } if(ign(gl_FragCoord.xy)<(1.-abs(uGone.y*2.-1.))*up) discard; }
+  if(uInst>.5 && ign(gl_FragCoord.xy)>=max(vI.w,low)+.001) discard;
+  dissolveTop(vP,low);
   vec3 V=normalize(uCamPos-vP), N=normalize(vN.xyz);
   vec3 fN=cross(dFdx(vP),dFdy(vP)); fN*=dot(fN,V)<0.?-1.:1.; if(dot(fN,N)<0.) N=-N; // 薄い面は裏からも光を受ける
   float kind=vM.y, layer=vM.x; vec3 c=vC.rgb*vC.rgb; Surface s=surface(c,N); s.ao=vN.w; s.gloss=vM.z/255.; s.rim=.18;
-  float gh=vP.y-textureLod(uHeightMap,mapUV(vP.xz),0.).r;
   vec2 wq=abs(N.y)>.7?vP.xz:vec2(vP.x+vP.z,vP.y); float nb=texture(uNoise,wq*.13).r, nf=texture(uNoise,wq*.61).g;
   if(kind<.5||(kind>3.5&&kind<4.5)||(kind>5.5&&kind<7.5)){
     bool dc=kind>5.5; vec2 uv=dc?vec2(dot(vP,vec3(.45,0.,.45)),vP.y*.5):vT;
@@ -1248,6 +1257,7 @@ void main(){
     if(kind>6.5&&kind<7.5) s.emissive*=vI.rgb*(.85-.35*uLamp);
     else if(kind<8.5) s.emissive+=vI.rgb*(.35+.65*pow(1.-max(dot(N,V),0.),2.));
   }
+  if(uGone.y>.01) outColor=encodeColor(applyFog(shadeWith(s,vP,V,mix(shadowAt(vP,s.normal),1.,uGone.y*.8)*cloudShadow(vP.xz)),vP),1.); else // 退いた家の中とふたは、消えた屋根の影で暗くしない
   outColor=encodeColor(applyFog(shade(s,vP,V),vP),1.);
 }`;
 
@@ -1632,7 +1642,8 @@ void main(){
     // 線の上にある物と、カメラの鼻先(2.6m)にある物。鼻先の札は、脇にあっても画面を大きくふさぐ
     return Math.max(ss(q.r * 1.5, q.r * 1.15, d), ss(3.2, 2.6, Math.hypot(rx, rz)) * ss(3.4, 3.9, L)) * ss(L - 0.35, L - 0.75, t) * ss(-3.5, -2.5, t);
   };
-  // それ以外の背の高いかたまり(家・門・石像)は、主人公との間に立ったら丸ごと薄れて消える。丸い穴は空けない
+  // それ以外の背の高いかたまり(家・石像・囲い)は、主人公との間に立ったら、下の 1m を残して退く(見えない壁にしない)。門は丸ごと。丸い穴は空けない
+  const lowers = c => !c.gate && !c.ring;
   const gone = (c, cam, dt) => {
     const q = c.gate;
     if (q) return ss(-1.2, -0.1, (cam[0] - q.x) * q.dx + (cam[2] - q.z) * q.dz);
@@ -1808,7 +1819,7 @@ void main(){
         pMain.tex('uPMat', matTex);
         pMain.tex('uSign', signTex);
         pMain.set('uLamp', X.env.lampOn);
-        pMain.set('uGone', 0);
+        pMain.set('uGone', 0, 0);
         pMain.set('uInst', 0);
         let was = 0;
         let at = 0;
@@ -1817,17 +1828,19 @@ void main(){
         for (const c of clusters) {
           if (!pass.visible(c.c[0], c.c[1], c.c[2], c.r)) continue;
           const k = gone(c, cam, pass.dt);
-          if (k > 0.99) {
+          const low = lowers(c); // 下の 1m を残して退くかたまり
+          if (k > 0.99 && !low) {
             hole = true;
             continue;
           }
           const m = c.cnt[this.lodOf(c, cam, pass.q.reach)];
           if (!m) continue;
-          if (k !== was || (n && (hole || c.first - at - n > JOIN))) {
+          const go = low ? -k : k;
+          if (go !== was || (n && (hole || c.first - at - n > JOIN))) {
             if (n) zoneMesh.draw(undefined, at, n);
             n = 0;
-            if (k !== was) pMain.set('uGone', k);
-            was = k;
+            if (go !== was) pMain.set('uGone', low ? 0 : k, low ? k : 0);
+            was = go;
           }
           hole = false;
           if (!n) at = c.first;
@@ -1847,7 +1860,7 @@ void main(){
           pMain.tex('uPMat', matTex);
           pMain.tex('uSign', signTex);
           pMain.set('uLamp', X.env.lampOn);
-          pMain.set('uGone', 0);
+          pMain.set('uGone', 0, 0);
           pMain.set('uInst', 1);
         }
         any = true;

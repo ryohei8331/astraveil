@@ -142,7 +142,7 @@ G.NPC = (() => {
       interact() {
         if (!this.canInteract()) return;
         if (!G.Items.count('shovel')) { G.ui.toast('スコップが要る…アルバの街「雑貨屋バルド」で800ステラで買える'); return; }
-        G.audio.sfx('dig'); G.fx.burst(this.x, this.y, '#8a6a45', 14, 90); G.fx.shake(2);
+        G.audio.sfx('dig'); G.fx.burst(this.x, this.y, '#8a6a45', 14, 90);
         if (G.Growth) G.Growth.note('digs');
         G.quests.flags[p.flagId] = true;
         G.Items.give(p.item, 1);

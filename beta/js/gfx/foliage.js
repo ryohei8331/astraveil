@@ -53,13 +53,15 @@ void main(){
 #ifndef BAKE
 #ifndef DEPTH
   float by=iA.z; if(uCut.x>0.){ by=cutY(iA.xy,iA.z); P.y+=by-iA.z; }
-  // 細い幹がカメラと主人公の間に来たら、点々の穴を空けず、幹も枝も丸ごと細らせて消す(画素を捨てるのでなく、頂点を根もとへ集める)。
+  // 細い幹がカメラと主人公の間に来たら、点々の穴を空けず、幹も枝も、下の 1m を残して細らせて消す(画素を捨てるのでなく、頂点を根もとへ集める)。
   // 退かなくてよい幹は vC.a=2 にして、画素ごとの溶かしから外す。
   // ここを flat の変数と画素側の入れ子の discard で書いていた間、AMD の GPU が幹の描画から戻らず固まった(tests/shaders.js が見張る)
   if(wood>.5&&uTrunk>0.){ float R=uTrunk*iA.w; vec2 b2=uHero.xz-uCamPos.xz, q2=iA.xy-uCamPos.xz; float L2=max(length(b2),.01); b2/=L2; float t2=dot(q2,b2);
     float kp=smoothstep(R+1.25,R+1.6,length(q2)), wd=uFoe.w>0.?.45:.10; if(uHero.w>0.&&t2<L2-.2) kp=min(kp,smoothstep(R+wd,R+wd+.2,length(q2-b2*clamp(t2,0.,L2))));
     if(uFoe.w>0.){ vec2 f2=uFoe.xz-uCamPos.xz; float Lf=max(length(f2),.01); f2/=Lf; float tf=dot(q2,f2); if(tf<Lf-R-.5) kp=min(kp,smoothstep(R+.12,R+.3,length(q2-f2*max(tf,0.)))); } // 戦いの間は、相手との間の幹も
-    if(kp<=0.) gone=1.; else P.xz=mix(iA.xy,P.xz,kp);
+    // 下の 1m は、切り株のように残す(見えない壁にしない)。その上の輪は切り口のふちへ、もっと上は切り口のふたへ集める
+    if(kp<1.){ float hi=smoothstep(.75,1.,p.y), ol=max(length(P.xz-iA.xy),.001); vec2 st=iA.xy+(P.xz-iA.xy)*(min(ol,R*.85)/ol*(1.-step(2.6,p.y)));
+      P.xz=mix(P.xz,mix(st,P.xz,kp),hi); P.y=mix(P.y,mix(min(P.y,by+1.),P.y,smoothstep(0.,.35,kp)),hi); }
     if(aCol.a>.9&&(kp<1.||(length(aPos.xz)<=uTrunk*2.2+.25&&aPos.y<=uTrunk*14.+2.))) vC.a=2.; }
   // カメラのそばと、カメラと主人公の間にある葉は、中心へ縮めて消す
   if(aCtr.w>.5){ vec3 q=aCtr.xyz*iA.w; q=vec3(iA.x,by,iA.y)+vec3(q.x*c+q.z*s,q.y,-q.x*s+q.z*c); vec3 a=uCamPos, ab=uHero.xyz+vec3(0.,1.05,0.)-a; float L=length(ab); ab/=L; float t=clamp(dot(q-a,ab),0.,L-.4), r=.9+.55*iA.w*step(.4,aCol.a);
@@ -207,7 +209,10 @@ void main(){ int k=int(iB.z); vec4 aPos=texelFetch(uRocks,ivec2(gl_VertexID,k*2)
 #ifdef DEPTH
   gl_Position=uShadowVP*vec4(vP,1.);
 #else
-  float ck=cutK(iA.xy); vP.y+=(cutY(iA.xy,iA.z)-iA.z)-ck*iA.w*1.8; // 沈めた壁の上の岩は、床の下まで沈める
+  float ck=cutK(iA.xy); vP.y+=(cutY(iA.xy,iA.z)-iA.z)-ck*step(uHero.y+.9,iA.z)*iA.w*1.8; // 沈めた壁の上の岩は、床の下まで沈める。足もとの岩は、そのまま
+  // 視線をふさぐ岩は、1m の高さまで低くなる(消えて、見えない壁にならないように)
+  if(uHero.w>0.){ vec2 b2=uHero.xz-uCamPos.xz, q2=iA.xy-uCamPos.xz; float L2=max(length(b2),.01), R=iA.w*.8, top=max(iA.z,uHero.y)+.9; b2/=L2; float t2=dot(q2,b2);
+    float kp=t2<L2?smoothstep(R+.1,R+.8,length(q2-b2*max(t2,0.))):1.; if(vP.y>top) vP.y=mix(top+(vP.y-top)*.05,vP.y,kp); }
   gl_Position=uViewProj*vec4(vP,1.);
 #endif
 }`;
@@ -219,7 +224,7 @@ void main(){ int k=int(iB.z); vec4 aPos=texelFetch(uRocks,ivec2(gl_VertexID,k*2)
 #include <output>
 uniform highp sampler2DArray uDetail; uniform vec4 uVein; uniform vec3 uVeinB; in vec3 vP; in vec4 vN; in vec3 vL; in vec3 vI;
 void main(){
-  dissolve(vP); float peb=vI.z;
+  dissolveTop(vP,lowKeep(vP,textureLod(uHeightMap,mapUV(vP.xz),0.).r)); float peb=vI.z;
   vec3 N=normalize(vN.xyz), V=normalize(uCamPos-vP), q=vP+vI.y*7.; float sc=.24, nk=1.-smoothstep(9.,26.,distance(vP,uCamPos));
   // 三面投影。面の向きでなめらかに混ぜる
   vec3 w=pow(abs(N),vec3(5.)); w/=w.x+w.y+w.z;

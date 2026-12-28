@@ -109,6 +109,14 @@ G.input = (() => {
   const releaseAll = () => { releaseTouches(); for (const a in held) held[a] = false; mouse.down = false; };
 
   // メニューと会話の間は、指(とマウス)の動きをそのままそちらへ渡す。受け取ったら true
+  // 画面に触れている指 {x, y: いまの所, x0, y0: 置いた所}。会話の箱が閉じた時、左側に残っている指を、棒の始まりにする(はなして置き直さなくてよい)
+  const down = new Map();
+  let talked = false; // 前の絵まで、会話の箱かメニューが出ていた
+  const adopt = () => {
+    const mode = G.game && G.game.mode;
+    if (mode === 'play' && talked && !stick) for (const [id, f] of down) if (f.x0 < W * 0.42 && !(look && look.id === id) && !touchButtons.some(b => b.heldId === id)) { stick = { id, ox: f.x0, oy: f.y0, x: f.x, y: f.y }; break; }
+    talked = mode !== 'play';
+  };
   const page = (type, id, x, y) => !!G.game && ((G.game.mode === 'dialog' ? G.dialog : G.menus) || {}).pointer && (G.game.mode === 'dialog' ? G.dialog : G.menus).pointer(type, id, x, y);
 
   const init = canvas => {
@@ -139,6 +147,7 @@ G.input = (() => {
       if (page('down', 'mouse', x, y)) return;
       if (G.ui && G.ui.handleTap && G.ui.handleTap(x, y)) return; // UIが消費
       if (G.game && G.game.clickWorld && G.game.clickWorld(x, y)) return; // NPC等を直接クリック
+      if (playing() && G.Gaze.tap(x, y)) return; // 離れた敵の体: 目で追う
       press('attack'); mouse.down = true;
     });
     window.addEventListener('mouseup', e => {
@@ -157,6 +166,7 @@ G.input = (() => {
       for (const t of e.changedTouches) {
         const p = tpos(t);
         mouse.x = p.x; mouse.y = p.y; // 共通ポインタ位置(ダイアログ選択肢等が読む)
+        down.set(t.identifier, { x: p.x, y: p.y, x0: p.x, y0: p.y });
         if (page('down', t.identifier, p.x, p.y)) continue;
         // 操作ボタンは一番上に描かれているので、プレイ中は最優先(下に重なった表示に横取りさせない)
         const b = G.game.mode === 'play' ? findBtn(p.x, p.y) : null;
@@ -165,7 +175,7 @@ G.input = (() => {
         if (b) { tapPress(b.action); b.heldId = t.identifier; }
         else if (p.x < W * 0.42 && !stick) {
           // 左側=バーチャルスティック(移動)。相手の上から歩き出すこともあるので、話すかは指を離すときに決める
-          stick = { id: t.identifier, ox: p.x, oy: p.y, x: p.x, y: p.y };
+          stick = { id: t.identifier, ox: p.x, oy: p.y, x: p.x, y: p.y, t: performance.now() };
           if (talk) talkTap = { id: t.identifier, x: p.x, y: p.y, t: performance.now(), stick: true };
         } else if (cam3d() && playing() && !look) {
           // フル3D: 右側はなぞるとカメラ、短く触れると攻撃、触れたままだと連続攻撃。相手の上なら話しかける(なぞればカメラ)
@@ -183,7 +193,8 @@ G.input = (() => {
     canvas.addEventListener('touchmove', e => {
       e.preventDefault();
       for (const t of e.changedTouches) {
-        const p = tpos(t);
+        const p = tpos(t), f = down.get(t.identifier);
+        if (f) { f.x = p.x; f.y = p.y; }
         if (page('move', t.identifier, p.x, p.y)) continue;
         if (stick && t.identifier === stick.id) { stick.x = p.x; stick.y = p.y; }
         else if (look && t.identifier === look.id && !look.hold) {
@@ -201,6 +212,7 @@ G.input = (() => {
       G.audio.ensure(); // iOSは指を離した瞬間でないと音を始められないことがある
       for (const t of e.changedTouches) {
         const q = tpos(t);
+        down.delete(t.identifier);
         if (page(e.type === 'touchcancel' ? 'cancel' : 'up', t.identifier, q.x, q.y)) continue;
         if (talkTap && t.identifier === talkTap.id) {
           const tap = talkTap; talkTap = null;
@@ -211,10 +223,14 @@ G.input = (() => {
             if (who) G.game.interactWith(who);
           }
         }
-        if (stick && t.identifier === stick.id) { stick = null; continue; }
+        if (stick && t.identifier === stick.id) {
+          const s = stick; stick = null;
+          if (s.t && e.type === 'touchend' && performance.now() - s.t < 300 && Math.hypot(q.x - s.ox, q.y - s.oy) < 10 && playing()) G.Gaze.tap(q.x, q.y); // 離れた敵の体に触れた: 目で追う
+          continue;
+        }
         if (look && t.identifier === look.id) {
           if (look.hold) release('attack');
-          else if (!look.talk && !look.moved && e.type === 'touchend' && playing()) pressedNow.add('attack');
+          else if (!look.talk && !look.moved && e.type === 'touchend' && playing() && !G.Gaze.tap(q.x, q.y)) pressedNow.add('attack');
           look = null; continue;
         }
         // このタッチがどのボタンだったかを厳密に判定して、そのボタンだけ解放
@@ -228,7 +244,7 @@ G.input = (() => {
           if (tapAttackIds.size === 0) release('attack'); // 全ての素タップが離れて初めて解放
         }
       }
-      if (e.touches && !e.touches.length) releaseTouches(); // 全部の指が離れたら、取りこぼしも含めて解放
+      if (e.touches && !e.touches.length) { down.clear(); releaseTouches(); } // 全部の指が離れたら、取りこぼしも含めて解放
     };
     canvas.addEventListener('touchend', endTouch);
     canvas.addEventListener('touchcancel', endTouch);
@@ -245,8 +261,9 @@ G.input = (() => {
     }
     const len = Math.hypot(x, y);
     if (len > 1) { x /= len; y /= len; }
-    if ((x || y) && cam3d()) { // フル3D: 「上」はカメラの前。ワールドの向きへ回して返す
-      const c = cam3d(), a = c.yaw + Math.PI / 2, cs = Math.cos(a), sn = Math.sin(a), wx = x * cs - y * sn, wy = x * sn + y * cs;
+    const c = cam3d();
+    if (c) { // フル3D: 「上」はカメラの前。ワールドの向きへ回して返す。カメラが自分で回った分は、歩く向きに足さない(steer)
+      const a = c.yaw + Math.PI / 2 - c.steer(x, y), cs = Math.cos(a), sn = Math.sin(a), wx = x * cs - y * sn, wy = x * sn + y * cs;
       x = Math.abs(wx) < 1e-4 ? 0 : wx; y = Math.abs(wy) < 1e-4 ? 0 : wy;
     }
     return { x, y };
@@ -254,9 +271,11 @@ G.input = (() => {
 
   // キーボードでのカメラ回転(Q/R)。毎フレーム main から呼ばれる
   const updateCamera = dt => {
+    adopt();
     const c = cam3d(); if (!c || !playing()) return;
     const k = (held.camR ? 1 : 0) - (held.camL ? 1 : 0);
     if (k) c.drag(k * dt * 300, 0);
+    if (pressed('gaze')) G.Gaze.toggle(G.Gaze.beast());
     // 右側に触れたまま動かさない指は、押しっぱなしの攻撃として扱う
     if (look && !look.hold && !look.moved && !look.talk && performance.now() - look.t > 260) { look.hold = true; press('attack'); }
   };

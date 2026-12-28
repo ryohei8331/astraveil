@@ -729,6 +729,7 @@ G.menus = (() => {
       flip('はじめの案内', '初めての場面で、操作を一言で教える', !G.player.tutorDone, () => { G.Hints.enable(!!G.player.tutorDone); G.audio.sfx('ui'); });
       flip('電池を長持ちさせる', '毎秒30コマで描く', !!st_.fps30, () => { st_.fps30 = !st_.fps30; st_.save(); G.audio.sfx('ui'); });
       flush(54);
+      pick('視点', [['self', '自分で回す'], ['follow', 'ゆっくり ついてくる']], st_.cam === 'follow' ? 'follow' : 'self', v => { G.Gaze.choose(v); G.audio.sfx('ui'); });
       pick('会話の文字の速さ', [['slow', 'ゆっくり'], ['normal', 'ふつう'], ['fast', '速い'], ['now', '一度に']], st_.textSpeed || 'normal', v => { st_.textSpeed = v; st_.save(); G.audio.sfx('ui'); });
       const cur = st_.quality || 'auto', fps = G.game.fpsInfo ? G.game.fpsInfo() : null;
       pick(`画質${fps ? `(いま毎秒${fps.fps.toFixed(0)}コマ${fps.deg > 0 ? '・自動で軽くしている' : ''})` : ''}`, [['auto', '自動'], ['low', '軽い'], ['medium', '中'], ['high', '高い']], cur, q => {

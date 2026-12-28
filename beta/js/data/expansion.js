@@ -61,7 +61,7 @@
               this.t += dtt;
               if (this.t >= 0.75 && !this.hit) {
                 this.hit = true;
-                G.fx.shake(8); G.fx.burst(tx, ty, '#ffd75e', 22, 200); G.fx.ring(tx, ty, '#ffd75e', 80, 0.5);
+                G.fx.burst(tx, ty, '#ffd75e', 22, 200); G.fx.ring(tx, ty, '#ffd75e', 80, 0.5);
                 G.audio.sfx('thunder');
                 if (G.U.dist(tx, ty, G.player.x, G.player.y) < 60) {
                   G.Combat.hitPlayer(e.atk * 1.4, { from: e.def.name, label: '天冠の急降下', aoe: true });
@@ -153,7 +153,7 @@
             this.t += dtt;
             if (this.t >= BITE && !this.hit) {
               this.hit = true;
-              G.fx.shake(9); G.fx.burst(bx, by, '#5eb9ff', 20, 170); G.audio.sfx('thunder');
+              G.fx.burst(bx, by, '#5eb9ff', 20, 170); G.audio.sfx('thunder');
               if (G.U.dist(bx, by, p.x, p.y) < 52) {
                 G.Combat.hitPlayer(e.atk * 1.2, { from: e.def.name, label: '噛み砕き', by: e });
                 G.Boss.shove(a, 46);
@@ -194,7 +194,7 @@
             this.t += dtt;
             if (this.t >= 0.55 && !this.hit) {
               this.hit = true;
-              G.fx.shake(4); G.fx.burst(tx, ty, '#4a6a8a', 12, 130);
+              G.fx.burst(tx, ty, '#4a6a8a', 12, 130);
               if (G.U.dist(tx, ty, G.player.x, G.player.y) < 42) {
                 G.Combat.hitPlayer(e.atk, { from: '深潭の触手', label: '触手の薙ぎ払い' });
               }
@@ -255,7 +255,7 @@
           this.t += dtt;
           if (this.t >= this.dur && !this.hit) {
             this.hit = true;
-            G.fx.burst(mx, my, '#c9a0ff', 14, 150); G.audio.sfx('thunder'); G.fx.shake(4);
+            G.fx.burst(mx, my, '#c9a0ff', 14, 150); G.audio.sfx('thunder');
             if (G.U.dist(mx, my, G.player.x, G.player.y) < 40) {
               G.Combat.hitPlayer(e.atk, { from: e.def.name, label: '強拍' });
             }

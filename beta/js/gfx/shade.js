@@ -197,7 +197,8 @@ float cutK(vec2 xz){
   vec2 a=uCamPos.xz, ab=uHero.xz-a; float L=max(length(ab),.2); ab/=L; vec2 q=xz-a; float t=dot(q,ab);
   return uCut.x*(1.-smoothstep(L+.15,L+.9,t))*(1.-smoothstep(uCut.y,uCut.y+.8,abs(q.x*ab.y-q.y*ab.x)-max(t,0.)*uCut.z));
 }
-float cutY(vec2 xz, float h){ float k=cutK(xz); return k>0.?mix(h,min(h,uHero.y+(h-uHero.y)*.04),k):h; }
+// 下の 0.9m は残す。足もとまで沈めると、そこに見えない壁があるように感じる
+float cutY(vec2 xz, float h){ float k=cutK(xz), d=h-uHero.y; return k>0.&&d>.9?mix(h,uHero.y+.9+(d-.9)*.04,k):h; }
 `;
 
   // 主人公とカメラの間にあるものを網点で溶かす。溶かす画素で discard する
@@ -213,6 +214,9 @@ float dissolveMask(vec3 P){ // 1=残す 0=消す
   float r = uHero.w*mix(2.1,1.,smoothstep(.30,.72,t/L)); // カメラに近い物ほど画面を大きくふさぐので、手前は広く空ける
   return min(smoothstep(r*.90,r,d), smoothstep(.75,.95,distance(P,a))); // 網点の帯は細く。広い面が点々にならないように
 }
+// 退く物(家・岩・石垣・杭)も、下の 1m は残す。g: その場の地面の高さ。1=残す
+float lowKeep(vec3 P, float g){ return 1.-smoothstep(.9,1.15,P.y-max(g,uHero.y)); }
+void dissolveTop(vec3 P, float low){ float m = dissolveMask(P); if(uFoe.w>0.) m = min(m,foeMask(P)); m = max(m,low*smoothstep(.75,.95,distance(P,uCamPos))); if(m<1. && m<=ign(gl_FragCoord.xy)*.98+.02) discard; }
 void dissolve(vec3 P){ float m = dissolveMask(P); if(uFoe.w>0.) m = min(m,foeMask(P)); if(m<1. && m<=ign(gl_FragCoord.xy)*.98+.02) discard; }
 `;
 

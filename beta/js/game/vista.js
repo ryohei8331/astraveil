@@ -45,9 +45,7 @@ G.Vista = (() => {
   };
   let world = null; // 借りている間の世界
   let hero = null;
-  let t = 0;
   let shown = 0; // 景色の濃さ 0..1
-  let last = 0;
   let next = null; // 次に始まりそうな場所(先に取り寄せる)
   let used = false;
   let broken = false; // 描く途中で落ちたら、この回はもう使わない(題字は絵で出す)
@@ -93,14 +91,14 @@ G.Vista = (() => {
   let lifted = 0, dt0 = 1;
   const frame = (w, h) => {
     const c = w > h ? cfg.wide : cfg.tall, W3 = X.world, built = !!W3.surf && !!W3.H, gy = built ? W3.standAt(cfg.x, cfg.z) : 0; // 地形ができるまでは高さが無い
-    // ゆっくり弧を描いて回り込み、わずかに上下する
-    const a = c.yaw + 0.07 * Math.sin(t * 0.06), sway = Math.sin(t * 0.083) * 0.12;
+    // カメラは動かさない(勝手に動く景色は酔う)。草と雲と衣が動く
+    const a = c.yaw;
     // 続きからの行が増える分は、少し引いて低く構える(大環は動かさず、旅人だけが上へ寄る)。景色が出そろってから、ゆっくりと
-    lifted += ((w > h ? 0 : api.lift) - lifted) * (shown >= 1 ? Math.min(1, dt0 * 1.6) : 0);
-    const fx = Math.cos(a), fz = Math.sin(a), back = c.back + 1.5 * lifted + 0.6 * Math.sin(t * 0.04);
+    lifted += shown >= 1 ? G.U.clamp((w > h ? 0 : api.lift) - lifted, -0.17 * dt0, 0.17 * dt0) : 0;
+    const fx = Math.cos(a), fz = Math.sin(a), back = c.back + 1.5 * lifted;
     pos[0] = cfg.x - fx * back - fz * c.side;
     pos[2] = cfg.z - fz * back + fx * c.side;
-    pos[1] = Math.max(gy + c.up - 0.3 * lifted + sway, (built ? W3.anyHeight(pos[0], pos[2]) : 0) + 0.5);
+    pos[1] = Math.max(gy + c.up - 0.3 * lifted, (built ? W3.anyHeight(pos[0], pos[2]) : 0) + 0.5);
     target[0] = pos[0] + fx * 10;
     target[2] = pos[2] + fz * 10;
     target[1] = pos[1] + c.aim - lifted * 0.13;
@@ -136,11 +134,9 @@ G.Vista = (() => {
   // 題字の画面から毎コマ呼ばれる。景色の濃さ(0 = まだ見せられない)を返す
   const draw = (ctx, w, h, dpr) => {
     if (!can()) return 0;
-    const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000 || 0.016);
-    last = now;
+    const now = performance.now(), dt = Math.min(0.1, G.game.frameDt || 0.016);
     if (!used) { used = true; if (G.weather) G.weather.set('clear', true); if (G.fx) G.fx.clear(); }
     if (ahead && ahead.done) { X.scene.hide(); return 0; } // 作り終えたら、描かずに待つ
-    t += dt;
     dt0 = shown > 0 ? dt : 1;
     try {
       if (!world) make();

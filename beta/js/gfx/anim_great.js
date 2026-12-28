@@ -623,7 +623,6 @@
       this.shiver = max(this.shiver, up);
       if (this.once(0.475, p, 1)) {
         dust(this.hx + sin(this.yaw) * u, this.hz + cos(this.yaw) * u, o.dust, o.heavy ? 26 : 8, o.heavy ? 200 : 90);
-        if (o.heavy && G.fx && G.fx.shake) G.fx.shake(7);
       }
     }
 
@@ -1432,7 +1431,6 @@
         this.shiver = max(this.shiver, 0.6 * up);
         if (this.once(0.545, p, 1)) {
           this.ring(30, 240);
-          if (G.fx && G.fx.shake) G.fx.shake(9);
         }
       }
       this.wk = dt > 0 ? lerp(this.wk, w, 1 - exp(-30 * dt)) : w;

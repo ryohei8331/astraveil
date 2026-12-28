@@ -1,13 +1,17 @@
 'use strict';
-// ASTRAVEIL フル3D: 三人称カメラ。主人公の背後上方。歩くとゆっくり背後へ回り、指でなぞると回せる。
-// yaw はゲーム角(カメラの前方向 = (cos yaw, 0, sin yaw))。北向きは -PI/2。スティックの向きは yaw を基準に決まるので、
-// 演出(到着・ボス登場・会話・揺れ)は yaw を変えず、最後に位置と向きだけを混ぜる。
+// ASTRAVEIL フル3D: 三人称カメラ。主人公の背後上方。
 //
-//   ふだん      … 低めで地平線と空を見せる。走ると少し引いて画角が広がる
-//   戦い        … 高めから見下ろし、斜め後ろへゆっくり回って、相手を主人公の体の陰から出す。
-//                 近くの敵が全員入る距離まで引き、見る先を敵の側へ少し寄せる
-//   ボス        … 主人公の足もとからボスの頭までが収まる距離を毎コマ求める
-//   危険の印    … fx_game.js が alert() で知らせる。その円が入るまで引いて見下ろす
+// 酔わせない決まり(持ち主の声: 「なんかめっちゃ酔うな」。数は tests/calm.js が見張る):
+//   ・歩いていても、戦っていても、頼まれていない動きはしない。回るのは指でなぞった時だけ。離したら、その場で止まる
+//   ・速さで寄らない・引かない・画角を変えない。揺らさない。小さな起伏では持ち上がらない。地平線は水平のまま
+//   ・C.mode = 'follow'(設定の「ゆっくり ついてくる」)を選んだ人だけ、同じ向きへしばらく歩き続けた時に、ごくゆっくり背後へ回る。
+//     戦いで相手の印に触れた時(C.lock)だけ、その相手が画面の外へ出そうになると、ゆっくり向き直る(秒に 30 度まで)。
+//     回っている間も、歩く向きは曲げない(bend: 親指を動かさなければ、まっすぐ進み続ける)
+//   ・背中に坂があれば、寄るのではなく、ゆっくり少し高くする。崖は手前を沈め、家や木は薄れて退く
+//   ・会話や場面の構図へは、混ぜずに切る(ほとんど同じ所の時だけ、寄せる)
+//
+// yaw はゲーム角(カメラの前方向 = (cos yaw, 0, sin yaw))。北向きは -PI/2。スティックの向きは yaw を基準に決まるので、
+// 演出(ボス登場・会話・場面)は yaw を変えず、最後に位置と向きだけを替える。
 (() => {
   const X = G.gfx;
   const { m4, v3 } = X;
@@ -35,13 +39,12 @@
     aspect: 1,
     override: null, // 演出・撮影用: {pos,target,fov}
   });
-  // 端末で「視差効果を減らす」を選んでいる人には、揺れと寄り引きの演出を出さない
+  // 端末で「視差効果を減らす」を選んでいる人には、主の登場の構図を出さない
   const calmQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   const still = () => !!(calmQuery && calmQuery.matches);
 
   let idle = 9; // 最後に指で回してからの秒
   let dist = 5.2;
-  let slide = 0;
   let zoom = 1;
   let first = true;
   let lx = 0;
@@ -49,39 +52,54 @@
   let ty = 0; // 注視する地面の高さ(なめらかに追う)
   let fx = 0;
   let fz = 0;
-  let yawV = 0; // 自動で回る速さ
-  let glide = 0; // 指を離したあとの惰性
-  let glideP = 0;
-  let run = 0;
+  let swipeY = 0; // 指でなぞった、まだ回していない分(絵と絵の間に届く指の数のむらをならす。50ms ほどで追いつく)
+  let swipeP = 0;
   let fightK = 0;
   let fightT = 0;
-  let bossK = 0;
-  let alertK = 0;
-  let alertR = 0;
-  let alertT = 0;
-  let lastR = 0;
-  let sitK = 0; // 状況に合わせた見下ろしの効き
-  let sit = 0.3;
-  let wantD = 5;
+  let within = false; // 部屋の中の距離で映している
+  let doorT = 0; // 部屋の出入りで切ってからの秒(戸口を行ったり来たりしても、ちらつかせない)
   let look = 0.2; // 見る向きの下がり
   let lift = 0;
+  let climbV = 0;
   let climb = 0; // 背後が壁の時に、上へ逃げる角度(ごく浅く)
   let cut = 0; // 背後の壁を消している度合い(0..1)。岩壁は沈み(shade.js の cut)、家や門は薄れて消える(inWay)
   let cutOn = false;
   let cutT = 0;
-  let arrive = 1;
-  let focus = 0; // 見切りの寄り
+  let focus = 0; // 見切りの間 1
   let loose = 0; // 回避の間、カメラが遅れてよい度合い
 
   // 右側をなぞる(CSSピクセル)
   C.drag = (dx, dy) => {
-    const k = 3.4 / Math.max(320, Math.min(C.cssW || 400, 900));
-    C.yaw += dx * k;
-    C.pitch = clamp(C.pitch + dy * k * 0.7, -0.12, 0.95);
-    glide = glide * 0.5 + dx * k * 30;
-    glideP = glideP * 0.5 + dy * k * 0.7 * 30;
-    yawV = 0;
+    const k = 2.6 / Math.max(390, Math.min(C.cssW || 400, 580)); // 縦持ちで1ポイント 0.38度、横持ちで 0.26度
+    swipeY += dx * k;
+    swipeP += dy * k * 0.6;
     idle = 0;
+    ease0();
+  };
+  // ======== 自分で回った分の、歩く向き ======== 回す決まりは、下の turning
+  const DEG = PI / 180;
+  let steady = 0; // ほぼ同じ向きへ歩き続けている秒
+  let ref = 0; // その向き
+  let turnTo = 0; // 回っている向き(-1, 0, 1)
+  let slow = 0; // 今の速さ(rad/秒)
+  C.spun = { hand: 0, auto: 0 }; // 回った量(rad)。結果の札に書く
+  const ease0 = () => {
+    steady = turnTo = 0;
+  };
+  // 自動で回った分だけ、親指の向きを読みかえる。親指を「上」へ戻していくと、読みかえも消えていく
+  const bend = { v: 0, at: 0, th: 0 };
+  C.steer = (x, y) => {
+    if (!x && !y) {
+      bend.v = 0;
+      return 0;
+    }
+    const a = Math.atan2(x, -y); // 上が 0、右が +
+    if (Math.abs(wrap(a - bend.th)) > 0.09) bend.th = wrap(a - Math.sign(wrap(a - bend.th)) * 0.09); // 指のふるえは見ない
+    if (!bend.v) return 0;
+    const m = Math.abs(bend.th);
+    if (m < 0.26) bend.v *= 0.9;
+    if (Math.abs(bend.v) < 0.002) bend.v = 0;
+    return bend.v * Math.min(1, m / Math.max(0.05, Math.abs(bend.at)));
   };
   Object.defineProperty(C, 'idle', { get: () => idle }); // 最後に指で回してからの秒
   Object.defineProperty(C, 'cut', { get: () => cut });
@@ -152,18 +170,13 @@
     first = true;
     idle = 9;
     C.yaw = -PI / 2;
-    C.pitch = 0.27;
-    glide = glideP = yawV = 0;
-    fightK = bossK = alertK = sitK = cut = 0;
+    C.pitch = C.RIG.pitch;
+    swipeY = swipeP = slow = 0;
+    bend.v = 0;
+    ease0();
+    fightK = cut = 0;
+    C.lockOn(null);
     cutOn = false;
-    arrive = still() ? 1 : 0;
-  };
-  // 危険の印がここにある(m)。毎コマ呼ばれる間だけ、円が見えるように引く
-  C.alert = (x, z, r) => {
-    const d = Math.hypot(x - fx, z - fz);
-    if (d > r + 7) return;
-    alertT = 0.25;
-    alertR = Math.max(alertR, Math.min(r + d * 0.5, 6));
   };
   const wrap = a => {
     while (a > PI) a -= PI * 2;
@@ -171,30 +184,8 @@
     return a;
   };
 
-  // ======== 揺れ: 乱数の跳びではなく、なめらかな波を短く。強さは2乗で効かせる ========
-  let trauma = 0;
-  let clock = 0;
-  const kv = new Float32Array(3); // 当たりの衝撃(ばね)
-  const ko = new Float32Array(3);
-  if (G.fx && G.fx.shake) {
-    const shake = G.fx.shake;
-    G.fx.shake = m => {
-      shake(m);
-      if (!still()) trauma = Math.max(trauma, clamp(0.24 + m * 0.072, 0, 0.95));
-    };
-  }
-  // 斬った向きへ、ごく短く押される
-  C.kick = (x, y, z, amount) => {
-    if (still()) return;
-    const k = amount * 30;
-    kv[0] += x * k;
-    kv[1] += y * k;
-    kv[2] += z * k;
-  };
-  const wave = (t, a) => Math.sin(t * 31 + a) * 0.6 + Math.sin(t * 53.7 + a * 2.3) * 0.4;
-
   // ======== 遮るもの ========
-  // 視線を遮る固い物(崖・家)。木は葉も幹も網点で透けるので、ここには入れない
+  // 会話と主の場面の、目の置き場所を選ぶ時に使う。視線を遮る固い物(崖・家)。木は葉も幹も網点で透けるので、ここには入れない
   const SOLID = { w: 4.6, D: 5, M: 5 };
   const VAULT = 3.5; // 遺構の小部屋の隔壁('*')
   const blockAt = (x, y, z) => {
@@ -235,50 +226,7 @@
     return d;
   };
 
-  // 崖の岩はマスの外へ半mほど張り出す。視線のすぐ脇に壁があれば、反対側へ寄って避ける(-1..1)
-  const lean = (t, dx, dy, dz, d) => {
-    const l = Math.hypot(dx, dz) || 1;
-    const nx = -dz / l;
-    const nz = dx / l;
-    let v = 0;
-    for (let i = 1; i <= 4; i++) {
-      const s = 0.6 + (d - 0.6) * (i / 4);
-      const x = t[0] + dx * s;
-      const y = t[1] + dy * s;
-      const z = t[2] + dz * s;
-      for (let o = 0.5; o < 1.2; o += 0.5) {
-        if (blockAt(x + nx * o, y, z + nz * o)) v -= 0.3;
-        if (blockAt(x - nx * o, y, z - nz * o)) v += 0.3;
-      }
-    }
-    return clamp(v, -1, 1);
-  };
-
-  // しだれ柳は葉が地面まで垂れるので、葉の幕ごしに見ると主人公が隠れる。幕の中にいる間は間近まで寄る
-  const VEIL = 3.3;
-  const VEIL_DIST = 4.6;
-  const veilAt = (x, z) => {
-    const W = X.world;
-    const T = 1.6;
-    const i0 = Math.floor(x / T);
-    const j0 = Math.floor(z / T);
-    let k = 0;
-    for (let j = j0 - 2; j <= j0 + 2; j++)
-      for (let i = i0 - 2; i <= i0 + 2; i++) {
-        if (W.tileAt((i + 0.5) * T, (j + 0.5) * T) !== 'T') continue;
-        const d = Math.hypot((i + 0.5) * T - x, (j + 0.5) * T - z);
-        k = Math.max(k, clamp((VEIL - d) / 0.9, 0, 1));
-      }
-    return k;
-  };
-  const outOfVeil = (t, dx, dz, want) => {
-    const b = X.world.bio;
-    if (!b || !b.trees || !b.trees.includes('willow')) return want;
-    const k = Math.max(veilAt(t[0], t[2]), veilAt(t[0] + dx * want * 0.5, t[2] + dz * want * 0.5), veilAt(t[0] + dx * want, t[2] + dz * want));
-    return Math.min(want, want + (VEIL_DIST - want) * k);
-  };
-
-  // ======== 会話: 主人公の肩越しに相手の顔を見る位置へ、なめらかに寄る ========
+  // ======== 会話: 主人公の肩越しに相手の顔を見る位置へ切る ========
   const shot = () => ({ who: null, k: 0, t: 0, eye: v3.create(), aim: v3.create(), fov: 0.7 });
   const dlg = shot();
   // 主人公の肩越し(back m 後ろ、wide m 横)で、相手の aimY の高さを見る。空いている側の肩を選ぶ
@@ -375,6 +323,20 @@
   };
   const eye = v3.create();
   const aim = v3.create();
+  // 今の構図から S へは、混ぜずに切るか。ほとんど同じ所(1m・7度)へだけ寄せる。それより遠くへ 0.7 秒で寄せると、いちばん酔う
+  const apart = (S, fov) => {
+    let n = 0;
+    let a = 0;
+    let b = 0;
+    for (let i = 0; i < 3; i++) {
+      const u = S.aim[i] - S.eye[i];
+      const v = aim[i] - eye[i];
+      n += u * v;
+      a += u * u;
+      b += v * v;
+    }
+    return Math.hypot(S.eye[0] - eye[0], S.eye[1] - eye[1], S.eye[2] - eye[2]) > 1 || Math.abs(S.fov - fov) > 0.02 || n < 0.9925 * Math.sqrt(a * b);
+  };
   // 今の構図から S の構図へ k だけ寄せる。見る先は10m先の点どうしで混ぜると、向きが途中で跳ばない
   const blend = (S, k, fov) => {
     const ax = S.aim[0] - S.eye[0];
@@ -413,10 +375,14 @@
     }
     const hold = r || (on && readOf);
     if (!hold && dlg.k < 0.01) dlg.who = null;
-    dlg.k = clamp(dlg.k + (hold ? dt * 1.7 : -dt * 2.4), 0, 1);
+    if (!!hold !== dlg.on) {
+      dlg.on = !!hold;
+      if (apart(dlg, fov)) dlg.k = hold ? 1 : 0;
+    }
+    dlg.k = clamp(dlg.k + (hold ? dt : -dt) / 0.7, 0, 1);
     // 選択肢が並ぶ間は、板が下の6割を覆う。顔がその上に出るまで、見る先を下げる
     const low = G.dialog && G.dialog.choosing ? 1 : 0;
-    dlg.low = (dlg.low || 0) + (low - (dlg.low || 0)) * Math.min(1, dt * 5);
+    dlg.low = clamp(low, (dlg.low || 0) - dt, (dlg.low || 0) + dt); // 1秒かけて(秒に 7 度まで)
     if (dlg.who) dlg.aim[1] = dlg.ay - (C.aspect < 1 ? 0.07 : 0.115) * dlg.low * Math.hypot(dlg.aim[0] - dlg.eye[0], dlg.aim[2] - dlg.eye[2]);
     return dlg.k ? blend(dlg, ease(dlg.k), fov) : fov;
   };
@@ -428,7 +394,6 @@
   let stageOf = null; // 今映している場面
   let stageR = null;
   let stA = 0; // 主から見たカメラの方角
-  let stTurn = 0; // 場面の間に回りこむ角度
   let stD = 5;
   let stY = 0;
   let stZ = 0; // 目を置く高さ
@@ -436,7 +401,6 @@
   let stTop = -1; // 体のてっぺん(足もとから)
   let stH = 0; // 主人公を半分だけ切らないための横のずれ
   let seeFor = null;
-  let seeYaw = 0;
   const SIDES = [0.5, -0.5, 0.8, -0.8, 0.25, -0.25, 1.15, -1.15, 0, 1.6, -1.6];
   const SIDES_END = SIDES.concat(2.2, -2.2, 2.6, -2.6, 2.9, -2.9); // 最期は、倒れる体ごしに主人公を見る向きも試す
   let stHide = 0; // 登場の場面で、主人公を画面から外す
@@ -483,10 +447,9 @@
         const ex = x1 + Math.cos(a) * d;
         const ez = z1 + Math.sin(a) * d;
         const ey = Math.max(g1 + (small ? 0.5 : clamp(H * 0.3, 0.6, 1.5)) + up * (0.8 + d * 0.32), W.anyHeight(ex, ez) + (small ? 0.3 : 0.45));
-        // 回りこむ先まで含めて、目のまわりに岩や壁が無いこと
-        const tn = Math.sign(sides[i] * near) * 0.14;
+        // 少し横まで含めて、目のまわりに岩や壁が無いこと
         for (let o = -1; o <= 1; o++) {
-          const b = a + o * tn * 1.0;
+          const b = a + o * 0.14;
           const bx = x1 + Math.cos(b) * d;
           const bz = z1 + Math.sin(b) * d;
           if (blockAt(bx, ey, bz)) sc -= 6;
@@ -549,7 +512,6 @@
         best = sc;
         stA = a;
         stO = off;
-        stTurn = Math.sign(sides[i] * near) * (S.kind === 'death' ? 0.1 : 0.2);
         stHide = S.kind === 'intro' && hd < d + 1.2 && ha < Math.atan(tv * C.aspect) + 0.5 / Math.max(0.6, hd) + 0.1 ? 1 : 0;
         stD = d;
         stZ = ey;
@@ -573,7 +535,6 @@
     }
     if (!stageR && !setStage(S, p)) return fov;
     const r = stageR;
-    const u = clamp(S.t / S.dur, 0, 1);
     const g = r.ground;
     // 頭の動きを半ばだけ追う(伸び上がれば見上げ、倒れれば沈む)
     let want = g + r.height * 0.5 + r.hover * 0.8;
@@ -582,19 +543,20 @@
       want = g + Math.max(r.height * 0.22, (want - g) * 0.45 + (headP[1] - g) * (S.kind === 'death' ? 0.45 : 0.4));
       tall = headP[1] - g + (C.aspect < 1 ? 0.35 : 0.6) * Math.min(2, r.height * 0.4);
     }
-    stY += (want - stY) * Math.min(1, dt * 3);
+    stY += clamp((want - stY) * Math.min(1, dt * 3), -0.5 * dt, 0.5 * dt);
     // 角や翼も入れた体のてっぺん。上下の幕と名の帯の間に、足もとからここまでを収める(岩が背中にあっても下がる)
     let top = Math.max(tall, r.height * 0.9);
     const wp = r.I && r.I.wp;
     if (wp) for (let i = 0; i < wp.length; i += 3) if (Math.hypot(wp[i] - r.x, wp[i + 2] - r.z) < 7 && wp[i + 1] - g < 12) top = Math.max(top, wp[i + 1] - g + 0.12 * Math.min(3, r.height));
-    stTop = stTop < 0 ? top : stTop + (top - stTop) * Math.min(1, dt * (top > stTop ? 7 : 2));
+    stTop = stTop < 0 ? top : stTop + clamp((top - stTop) * Math.min(1, dt * (top > stTop ? 7 : 2)), -0.5 * dt, 0.5 * dt);
     const intro = S.kind === 'intro';
     const nt = C.aspect < 1 ? 0.78 : 0.74; // 幕のすぐ下(画面の中心からの割合)
     const nb = intro ? (C.aspect < 1 ? -0.34 : -0.52) : -0.68;
     const fits = Math.min(14, stTop / (Math.tan(stage.fov / 2) * (nt - nb)) + Math.min(1.2, r.radius * 0.3)) / 0.95;
-    if (fits > stD) stD += (fits - stD) * Math.min(1, dt * 7);
-    const a = stA + stTurn * (0.7 - u * 1.4);
-    const d = stD * (S.kind === 'death' ? 0.94 + 0.1 * u : 1.1 - 0.16 * ease(u));
+    if (fits > stD) stD = S.t < 0.1 ? fits : stD + Math.min((fits - stD) * Math.min(1, dt * 7), dt * 0.4);
+    // 場面の間、カメラは回りこまない・寄らない。体が画面からはみ出す時だけ、ゆっくり追う
+    const a = stA;
+    const d = stD;
     const tv = Math.tan(stage.fov / 2);
     const portrait = C.aspect < 1;
     {
@@ -604,7 +566,7 @@
       const near1 = Math.max(room * 0.25, Math.min(room * 0.6, room - 0.22 * r.height - 0.45)); // 鼻先と角のぶん
       let to = clamp(stO, -room * 0.75, room * 0.75);
       if (Math.abs(v) < 9) to = clamp(to, v - near1, v + near1);
-      stO += (to - stO) * Math.min(1, dt * 6);
+      stO += clamp((to - stO) * Math.min(1, dt * 6), -dt, dt);
     }
     v3.set(stage.eye, r.x + Math.cos(a) * d, stZ, r.z + Math.sin(a) * d);
     // 目の前の岩は沈める(消しきるまでは、その上へ逃げておく)
@@ -624,16 +586,21 @@
         const q = Math.abs(n);
         let to = 0;
         if (q < 1 + nw && q > 1 - nw) to = q + nw - 0.97 < 0.4 ? q + nw - 0.97 : q - nw - 1.03;
-        stH += (Math.sign(n) * to * wd * d - stH) * Math.min(1, dt * 4);
+        stH += clamp((Math.sign(n) * to * wd * d - stH) * Math.min(1, dt * 4), -dt, dt);
       }
     }
     // 名の帯が下に出るので、体は画面の中ほどより上へ
     let aimY = stY - (intro ? (portrait ? 0.2 : 0.14) : 0.05) * tv * d;
     aimY = Math.max(aimY, stage.eye[1] + d * Math.tan(Math.atan2(g + stTop - stage.eye[1], d) - Math.atan(nt * tv)));
     v3.set(stage.aim, r.x - Math.sin(a) * (stO + stH), aimY, r.z + Math.cos(a) * (stO + stH));
-    stage.k = Math.min(clamp(S.t / 0.42, 0, 1), clamp((S.dur - S.t) / 0.55, 0, 1));
-    if (stage.k > 0.4) C.star = { x: r.x, y: g, z: r.z, h: Math.max(0.8, r.height + r.hover), r: Math.min(r.radius, 1.6) };
-    return blend(stage, ease(stage.k), fov);
+    // 主の構図へは、混ぜずに切る。終われば、主を向いた手もとの構図へ切って返す
+    stage.k = S.t < S.dur ? 1 : 0;
+    if (seeFor !== S && S.t > 0.75) {
+      seeFor = S;
+      C.yaw = freeYaw(p.x / 20, ty, p.y / 20, S.e);
+    }
+    if (stage.k) C.star = { x: r.x, y: g, z: r.z, h: Math.max(0.8, r.height + r.hover), r: Math.min(r.radius, 1.6) };
+    return stage.k ? blend(stage, 1, fov) : fov;
   };
 
   // 場面が終わったあとに主を見る向き。主人公からも主からも、間に岩や碑が立たない角度を選ぶ
@@ -667,19 +634,14 @@
     return to;
   };
 
-  // ======== 戦い: 相手と主人公を並べて見せる ========
-  // 気にかける相手は、いま狙っている敵。いなければ、向かってくる中でいちばん近い敵。ころころ変えない
+  // ======== 戦い: 気にかけている相手 ========
+  // いま狙っている敵。いなければ、向かってくる中でいちばん近い敵。ころころ変えない。
+  // カメラは、この相手へは勝手に向かない。手前の草や枝を退ける(scene.js)のと、目で追うしるし(game/gaze.js)に使う
   const FOE_R = 190; // この距離(px)までの相手
-  const PACK = 5;
-  const pack = []; // 近くの、こちらに気づいている敵(近い順)
   let foe = null;
   let foeK = 0;
   let foeHold = 0; // 相手を替えるまで待つ秒
-  let side = 0; // 相手を主人公の右(1)と左(-1)のどちらに見せているか
-  let gx = 0; // 見る先のずれ(m)
-  let gz = 0;
   const watchFoe = (dt, p) => {
-    pack.length = 0;
     foeHold -= dt;
     let bd = FOE_R;
     let best = null;
@@ -687,11 +649,6 @@
       for (const e of G.world.entities) {
         if (e.kind !== 'enemy' || e.dead || e.burrowed || !e.aggro) continue;
         const d = Math.hypot(e.x - p.x, e.y - p.y);
-        if (d > FOE_R) continue;
-        e._cam = d;
-        let i = Math.min(pack.length, PACK);
-        for (; i > 0 && pack[i - 1]._cam > d; i--) if (i < PACK) pack[i] = pack[i - 1];
-        if (i < PACK) pack[i] = e;
         if (d < bd) {
           bd = d;
           best = e;
@@ -712,8 +669,8 @@
     return foe;
   };
 
-  // 主を映すのは、主と戦っている間だけ。ほかの相手へ斬りかかっている間は、その相手を映す(主も近ければ pack として入る)。
-  // 主の触手・分身・機馬は主のうち。何度も出会う小さな主(頭目など)は、近くへ来るまで追わない
+  // 主と戦っている間か(手前の物を退ける相手を決める)。ほかの相手へ斬りかかっている間は、その相手。
+  // 主の触手・分身・機馬は主のうち。何度も出会う小さな主(頭目など)は、近くへ来るまで数えない
   let otherT = 0; // 主のほかの相手と戦っている残り秒
   let onBoss = false;
   Object.defineProperty(C, 'onBoss', { get: () => onBoss });
@@ -727,30 +684,89 @@
     return (onBoss = d < 500 && (mine || (otherT <= 0 && d < (spec && spec.lite ? (onBoss ? 300 : 250) : 500))));
   };
 
-  // ======== 主人公の足もとから相手の頭までを収める距離と向き ========
-  // 角度は下向きが正。上は体力の帯、下はボタンに隠れるので、その分だけ内側で考える
-  const FIT = { d: 6, look: 0.3 };
-  let fitH = 2; // 収めたい高さ(なめらかに追う)
-  const fit = (D, H, pitch, th, base, most, half, portrait, wide = 0) => { // wide: 横に収めたい幅の半分(m)
-    const top = half * (portrait ? 0.6 : 0.66);
-    const low = half * (portrait ? 0.46 : 0.64);
-    const cp = Math.cos(pitch);
-    const sn = Math.sin(pitch);
-    let d = base;
-    let a = 0;
-    let b = 0;
-    for (; d < most; d += 0.4) {
-      const yc = th + d * sn;
-      a = Math.atan2(yc - H, d * cp + D);
-      b = Math.atan2(yc, d * cp);
-      if (b - a <= top + low && d + D >= wide / (Math.tan(half) * C.aspect * 0.9)) break;
+  // ======== 自分で回る時(頼まれた時だけ) ========
+  // 二つだけ: 設定の「ゆっくり ついてくる」(follow)と、戦いで相手の印に触れて始める「目で追う」(lock)。
+  // どちらも、指でなぞっている間とそのあとしばらくは止まり、ずれが大きくなるまで動かず、ゆっくり速さを上げ、決まった速さをこえない
+  Object.defineProperty(C, 'mode', { get: () => (G.settings && G.settings.cam === 'follow' ? 'follow' : 'self') }); // 'self' 自分で回す / 'follow' ゆっくりついてくる
+  C.GENTLE = { wait: 2, dead: 30, stop: 8, max: 12, acc: 9 }; // 待つ秒、動き出す・やめるずれ(度)、いちばん速い時(度/秒)、速さの変わり方(度/秒/秒)
+  C.LOCK = { wait: 1.6, dead: 0.62, stop: 0.3, max: 30, acc: 40, still: 15, near: 1.6, far: 32, rest: 0.35 }; // dead・stop: 画面の横幅の半分を1とした、相手の体の、中ほどのふちのずれ。near: これより近い間は、向きが定まらないので休む(m)。still: 「視差効果を減らす」の人の、いちばん速い時。far: これより遠い間は休む(m)。rest: 相手が目の前を横切る間は待ち、向きが落ち着いてこの秒たってから回り出す
+  C.lock = null; // 目で追っている相手
+  let bear = 0; // 前の絵で、相手のいた向き(大地の向き)
+  let settle = 0; // その向きが、落ち着いてからの秒
+  C.lockOn = e => {
+    C.lock = e || null;
+    turnTo = 0;
+  };
+  const gone = e => e.dead || (e !== G.world.bossActive && !e.aggro) || !G.world.entities.includes(e); // 倒れた、こちらを忘れた
+  // 相手が、主人公から見てどの向きに(e)、画面の横のどこに(a: 画面の端が ±1)いるか。b: 体の半分の幅(同じ単位)
+  C.gaze = (e, p = G.player) => {
+    const x = (e.x - p.x) / 20;
+    const z = (e.y - p.y) / 20;
+    const D = Math.hypot(x, z);
+    const q = wrap(Math.atan2(z, x) - C.yaw);
+    const l = Math.max(1, dist + D * Math.cos(q));
+    return { D, e: q, a: Math.atan2(D * Math.sin(q), dist + D * Math.cos(q)) / (C.hfov / 2), b: Math.atan2(((e.r || 10) / 20) * 1.3, l) / (C.hfov / 2) };
+  };
+  const turning = (dt, p, sp, vx, vz) => {
+    let to = 0;
+    let acc = C.GENTLE.acc;
+    if (C.lock && (gone(C.lock) || p.dead)) C.lockOn(null);
+    const s = C.lock && !C.lock.burrowed ? C.gaze(C.lock, p) : null;
+    if (s && s.D < C.LOCK.far && s.D > C.LOCK.near) {
+      const g = C.LOCK;
+      const m = Math.abs(s.e);
+      const half = Math.min(0.5, s.b * 0.6); // 大きな体は、半分ほど見えていればよい
+      const b = s.e + C.yaw;
+      settle = Math.abs(wrap(b - bear)) > 0.9 * dt ? 0 : settle + dt; // 秒に 50度より速く横切る間は、追わない
+      bear = b;
+      acc = g.acc;
+      if (!turnTo && idle > g.wait && settle > g.rest && (Math.abs(s.a) > g.dead + half || m > 1.9)) turnTo = Math.sign(s.e) || 1;
+      if (turnTo && ((Math.abs(s.a) < g.stop + half && m < 1) || (m < 2.4 && Math.sign(s.e) !== turnTo))) turnTo = 0;
+      if (turnTo && idle > g.wait) to = turnTo * Math.min((still() ? g.still : g.max) * DEG, Math.max(3 * DEG, m * 0.6)); // 要る分だけ: ずれが 30 度なら、秒に 18 度
+      steady = 0;
+    } else if (C.mode === 'follow' && !C.lock && !foe && sp > 1.2 && sp < 40) {
+      const g = C.GENTLE;
+      const a = Math.atan2(vz, vx);
+      if (Math.abs(wrap(a - ref)) > 0.42) {
+        ref = a;
+        steady = turnTo = 0;
+      } else {
+        ref = wrap(ref + wrap(a - ref) * Math.min(1, dt * 1.5));
+        steady += dt;
+      }
+      const e = wrap(a - C.yaw);
+      const m = Math.abs(e);
+      if (!turnTo && steady > g.wait && idle > g.wait && m > g.dead * DEG) turnTo = Math.sign(e) || 1;
+      if (turnTo && (m < g.stop * DEG || (m < 2.4 && Math.sign(e) !== turnTo))) turnTo = 0;
+      if (turnTo) to = turnTo * Math.min(g.max * DEG, Math.max(2 * DEG, m * 0.45));
+    } else ease0();
+    const most = acc * DEG * dt * (idle < 0.3 || (!s && sp <= 1.2) ? 4 : 1); // 指でなぞった、立ち止まった: 早めにやめる
+    slow += clamp(to - slow, -most, most);
+    if (Math.abs(slow) < 1e-5) {
+      slow = 0;
+      return;
     }
-    FIT.d = d;
-    // 足もとが切れないことを優先し、残りで頭を入れる
-    FIT.look = Math.max(b - low, Math.min(pitch * (portrait ? 0.88 : 0.72), a + top));
-    return FIT;
+    const d = slow * dt;
+    C.yaw = wrap(C.yaw + d);
+    C.spun.auto += Math.abs(d);
+    if (sp > 0.5) {
+      bend.v = clamp(bend.v * Math.min(1, Math.abs(bend.th) / Math.max(0.05, Math.abs(bend.at || bend.th))) + d, -PI, PI);
+      bend.at = bend.th;
+    }
   };
 
+  // 動く相手(前の絵で p0、今 p1)を、速さ r で追う。絵の間隔が変わっても、遅れの幅は変わらない
+  const chase = (f, p0, p1, r, dt) => {
+    if (dt <= 0) return f;
+    const l = (p1 - p0) / dt / r;
+    return p1 - l + (f - p0 + l) * Math.exp(-r * dt);
+  };
+  C.RIG = { fov: 1.04, d: 7, fovL: 0.88, dL: 6.6, pitch: 0.34, room: 4.4 }; // ふだんの画角と距離(L は横持ち)、はじめの見下ろし。前より遠く狭くして、足もとの草が端を流れる速さを2割へらした。room: 部屋の中の距離。hunt: 大物との戦いの間だけ、足す距離
+  const RIDGE = 0.44; // 背中の坂をよけて、高くしてよい角度。これより高い崖は、沈めて見せる
+  const LOW = 1.4; // 目は、地面からこれより下げない(m)。麦の中へ沈まない
+  let lgy = 0;
+  let was = 0; // 前の絵で、坂や高さから決まった見る向き
+  let nod = 0; // まだ追いついていない傾き
   const dir = v3.create();
   const up = [0, 1, 0];
   C.update = (dt, w, h) => {
@@ -760,7 +776,6 @@
     C.w = w;
     C.h = h;
     C.aspect = w / h;
-    clock += dt;
     const portrait = C.aspect < 1;
     const px = p.x / 20;
     const pz = p.y / 20;
@@ -773,333 +788,137 @@
     idle += dt;
 
     // --- 主人公を、わずかに遅れて追う ---
-    // 跳躍: 体の高さの半分ほどだけ追う(体が画面の中で跳ねて見えるように)
-    const body = X.actors && X.actors.get(p);
-    const hop = body ? body.hover * 0.55 : p.airborne ? Math.sin(clamp(1 - p.jumpT / 0.55, 0, 1) * PI) * 0.7 : 0;
-    const gy = W.standAt(px, pz) + hop;
+    // 足もとの高さは、まわり4mをならして使う。小さなこぶや段や跳躍で、絵を持ち上げない
+    const g0 = W.standAt(px, pz);
+    let g3 = g0 * 2;
+    for (let i = 0; i < 12; i++) {
+      const a = (i * PI) / 6;
+      const q = i & 1 ? 4 : 2;
+      g3 += g0 + clamp(W.standAt(px + Math.cos(a) * q, pz + Math.sin(a) * q) - g0, -q, q);
+    }
+    const inside = !!(G.world.zone && G.world.zone.indoor);
+    const gy = inside ? g0 : g3 / 14;
     if (first) {
       ty = gy;
       fx = px;
       fz = pz;
-      yawV = 0;
       lift = 0;
+      loose = 0;
+      climbV = 0;
     } else {
-      ty += (gy - ty) * Math.min(1, dt * 7);
-      // 戦いの回避では体だけが画面の中を滑り、相手は写ったままにする(カメラはあとから追いつく)
-      const slip = p.dodgeT > 0 && fightK > 0.3 && !still() ? 1 : 0;
+      ty = chase(ty, lgy, gy, 8, dt);
+      // 回避では体だけが画面の中を滑り、カメラはあとから、ゆるやかに追いつく
+      const slip = p.dodgeT > 0 ? 1 : 0;
       loose += (slip - loose) * Math.min(1, dt * (slip ? 24 : 3.2));
-      const k = Math.min(1, dt * (11 - 7.5 * loose));
-      fx += (px - fx) * k;
-      fz += (pz - fz) * k;
+      const k = 12 - 8.5 * loose;
+      fx = chase(fx, px - mvx, px, k, dt);
+      fz = chase(fz, pz - mvz, pz, k, dt);
       const lag = Math.hypot(px - fx, pz - fz);
-      const most = clamp(dist * (0.15 + 0.07 * loose), 0.15, 0.85 + 0.45 * loose); // 寄っている時に遅れると、画面からはみ出す
+      const most = clamp(dist * (0.15 + 0.07 * loose), 0.15, 0.85 + 0.45 * loose); // 遅れすぎると、画面からはみ出す
       if (lag > most) {
         fx = px + ((fx - px) * most) / lag;
         fz = pz + ((fz - pz) * most) / lag;
       }
     }
-    run += ((sp > 5.2 && sp < 40 ? 1 : 0) - run) * Math.min(1, dt * 2.2);
+    lgy = gy;
 
     // --- いまの状況 ---
     const boss = G.world.bossActive;
-    fightT -= dt;
     const seen = watchFoe(dt, p);
     const bossOn = C.framesBoss(dt, p, boss, seen);
-    if (seen) fightT = 1.4;
-    alertT -= dt;
-    if (alertT <= 0) alertR = 0;
-    bossK += ((bossOn ? 1 : 0) - bossK) * Math.min(1, dt * 1.6);
-    fightK += ((fightT > 0 || seen ? 1 : 0) - fightK) * Math.min(1, dt * (fightT > 0 || seen ? 2 : 0.7));
-    alertK += ((alertT > 0 ? 1 : 0) - alertK) * Math.min(1, dt * (alertT > 0 ? 3.2 : 0.9));
-    const inside = !!(G.world.zone && G.world.zone.indoor);
-
+    fightT = seen ? 1.4 : fightT - dt;
+    fightK += ((fightT > 0 ? 1 : 0) - fightK) * Math.min(1, dt * (fightT > 0 ? 2 : 0.7));
     duel = bossOn && !boss.burrowed && X.actors ? X.actors.get(boss) : null;
+    focus += ((p.focusT > 0.15 ? 1 : 0) - focus) * Math.min(1, dt * (p.focusT > 0.15 ? 14 : 5)); // 見切り: まわりの色だけが引く(post.js)。寄らない
 
-    // --- 自動で向きを直す(指で回した直後は触らない) ---
-    let turn = 0; // 望む回る速さ
-    const staged = !!(G.Boss && G.Boss.scene);
-    const slim = bossOn && G.Boss && G.Boss.slim(boss); // 人ほどの大きさの主は、真後ろから見ると主人公に隠れる
-    if (staged && boss) {
-      // 登場の場面の裏で、手もとのカメラを主の方へ向けておく
-      if (seeFor !== G.Boss.scene && G.Boss.scene.t > 0.75) {
-        seeFor = G.Boss.scene;
-        seeYaw = freeYaw(px, ty, pz, boss);
-      }
-      const e = wrap((seeFor === G.Boss.scene ? seeYaw : Math.atan2(boss.y - p.y, boss.x - p.x)) - C.yaw);
-      if (slim) side = portrait ? -1 : 1; // 縦持ちは右手にボタンが並ぶので、主を左に見せる
-      turn = clamp((e - (slim ? side * 0.26 : 0)) * 4, -5, 5);
-    } else if (slim) {
-      if (idle > 0.8) {
-        const ex = (boss.x - p.x) / 20;
-        const ez = (boss.y - p.y) / 20;
-        const D = Math.max(0.6, Math.hypot(ex, ez));
-        const e = wrap(Math.atan2(ez, ex) - C.yaw);
-        const most = clamp(Math.asin(Math.min(1, ((portrait ? 0.2 : 0.42) * (dist + D)) / D)), 0.3, 0.95);
-        const least = Math.min(Math.asin(Math.min(0.62, 1.05 / D)), most - 0.12);
-        if (portrait) {
-          if (side < 0 ? e > 0.9 && e < 2.4 : e < 0.45 || !side) side = -side || -1; // 右はボタンの下になるので、左に見せ続ける
-        } else if (!side || (e * side < -0.24 && Math.abs(e) < 2.4)) side = Math.sign(e) || 1;
-        const s = e * side;
-        const over = s > most ? s - most : s < least ? s - least : 0;
-        const close = D < 3;
-        // 間近では振り回さない。画面から出た時だけ、少し速く追う
-        const lost = clamp((s - C.hfov * 0.42) * 2.5, 0, 1);
-        turn = side * Math.sign(over) * Math.min(over > 0 ? (close ? 1 + 1.2 * lost : 2.4) : (close ? 0.7 : 1) + (portrait && s < 0 ? 0.9 : 0), Math.abs(over) * (2.6 + 3 * lost));
-      }
-    } else if (bossOn && Math.hypot(boss.x - p.x, boss.y - p.y) < 60) {
-      // 体が重なるほど近い間は振り回さない。背中側へ回られた時だけ、ゆっくり向き直る
-      // 長い体は芯より頭が大事なので、芯と頭の中ほどを見る
-      let bx = boss.x / 20;
-      let bz = boss.y / 20;
-      const r = X.actors && X.actors.get(boss);
-      if (r && X.actors.headOf(r, headP)) {
-        bx = (bx + headP[0]) / 2;
-        bz = (bz + headP[2]) / 2;
-      }
-      const D = Math.hypot(bx - px, bz - pz);
-      const e = wrap(Math.atan2(bz - pz, bx - px) - C.yaw);
-      const over = Math.abs(e) - (D < 1 ? 1.1 : portrait ? 0.5 : 0.75);
-      if (over > 0 && idle > 0.8) turn = Math.sign(e) * Math.min(1.2, over * 2);
-    } else if (bossOn && idle > 0.8) {
-      const D = Math.hypot(boss.x - p.x, boss.y - p.y) / 20;
-      const e = wrap(Math.atan2(boss.y - p.y, boss.x - p.x) - C.yaw);
-      // 画面の中央から外れてよい角度。遠いほど狭い
-      const free = clamp(((portrait ? 0.1 : 0.2) * (dist + D)) / Math.max(D, 0.8), 0.1, 0.6);
-      const over = Math.abs(e) - free;
-      if (over > 0) turn = Math.sign(e) * Math.min(2.4, over * 3);
-    } else if (seen && idle > 0.9) {
-      const ex = (seen.x - p.x) / 20;
-      const ez = (seen.y - p.y) / 20;
-      const D = Math.max(0.6, Math.hypot(ex, ez));
-      const e = wrap(Math.atan2(ez, ex) - C.yaw);
-      // 相手を体ひとつぶん横に出す角度。近いほど大きく振る。画面の横からはみ出すほどには振らない
-      const most = clamp(Math.asin(Math.min(1, ((portrait ? 0.24 - 0.09 * clamp((D - 3) / 4, 0, 1) : 0.5) * (dist + D)) / D)), portrait ? 0.24 : 0.32, 0.95);
-      const least = Math.min(Math.asin(Math.min(0.62, 0.95 / D)), most - 0.12);
-      if (!side || (e * side < -0.24 && Math.abs(e) < 2.4)) side = Math.sign(e) || 1;
-      const s = e * side;
-      const over = s > most ? s - most : s < least ? s - least : 0;
-      // 逃げている間は向けない(スティックの向きが勝手に曲がってしまうため)。歩いている間は半分の速さで
-      const flee = sp > 2 && !(p.dodgeT > 0) && mvx * ex + mvz * ez < 0;
-      // 横へかわして相手が画面から出た時だけ、少し速く追う
-      const lost = clamp((s - C.hfov * 0.42) * 2.5, 0, 1);
-      if (!flee) turn = side * Math.sign(over) * Math.min(over > 0 ? 1.4 + 1.1 * lost : 0.8, Math.abs(over) * (2.4 + 4 * lost)) * Math.max(foeK, lost) * (sp > 2 && !lost ? 0.55 : 1);
-    } else if (idle > 1.1 && sp > 1.2 && sp < 40) {
-      const e = wrap(Math.atan2(mvz, mvx) - C.yaw);
-      turn = Math.sign(e) * Math.sin(Math.min(Math.abs(e), PI)) * ease(clamp((idle - 1.1) / 1.2, 0, 1)) * 1.15;
-    }
-    yawV += (turn - yawV) * Math.min(1, dt * 7);
-    if (idle > 0 && idle < 0.5) {
-      // 指を離したあとの惰性
-      C.yaw += glide * dt * 0.5;
-      C.pitch = clamp(C.pitch + glideP * dt * 0.5, -0.12, 0.95);
-    }
-    glide *= Math.exp(-11 * dt);
-    glideP *= Math.exp(-11 * dt);
-    C.yaw = wrap(C.yaw + yawV * dt);
-    if (idle > 2.5 && sp > 1.2) C.pitch += ((inside ? 0.4 : portrait ? 0.2 : 0.19) - C.pitch) * Math.min(1, dt * 0.5);
+    // --- 向き: 指でなぞった分だけ。頼まれた時だけ、turning がゆっくり足す ---
+    const k1 = 1 - Math.exp(-48 * dt);
+    C.yaw = wrap(C.yaw + swipeY * k1);
+    C.spun.hand += Math.abs(swipeY * k1);
+    C.pitch = clamp(C.pitch + swipeP * k1, -0.12, 0.95);
+    swipeY *= 1 - k1;
+    swipeP *= 1 - k1;
+    turning(dt, p, sp, mvx, mvz);
 
-    // --- 見下ろす角度: 戦いでは高く。指で決めた角度がもっと高ければ、それを尊重する ---
-    const beat = G.BeatInfo && G.BeatInfo.active && bossOn;
-    let goal = 0;
-    if (fightK > 0.02 || seen) goal = portrait ? 0.5 : 0.42;
-    if (bossOn) goal = portrait ? 0.4 : 0.34;
-    if (alertT > 0) goal = Math.max(goal, (portrait ? 0.46 : 0.42) + 0.035 * alertR);
-    if (beat) goal = 0.6;
-    const wantK = goal && idle > 1.2 ? 1 : idle < 0.2 ? sitK : 0;
-    if (goal) sit += (goal - sit) * Math.min(1, dt * 2.4);
-    sitK += (wantK - sitK) * Math.min(1, dt * (wantK > sitK ? 1.9 : 0.75));
-    const pitch0 = C.pitch + Math.max(0, sit - C.pitch) * sitK;
+    // --- 距離と画角: いつも同じ。大物との戦いでも、引かない ---
+    const th = portrait ? 1.31 : 1.28;
+    const vf = portrait ? C.RIG.fov : C.RIG.fovL;
+    doorT += dt;
+    const door = inside !== within && doorT > 0.6; // 家へ入る・出る時は、寄るのではなく、切る
+    if (door || first) {
+      within = inside;
+      doorT = 0;
+    }
+    const look1 = C.pitch > 0 ? C.pitch * (portrait ? 0.84 : 0.64) : C.pitch;
+    look = first ? look1 : look + (look1 - look) * Math.min(1, dt * 14);
+    const want = (within ? C.RIG.room : portrait ? C.RIG.d : C.RIG.dL) * zoom;
+    dist = first || door ? want : dist + (want - dist) * Math.min(1, dt * 8);
+    C.dist = dist;
 
-    // --- 距離と画角 ---
-    // ふだんは目を低く、画角を広く。戦いとボスでは高く
-    const calm = (1 - fightK) * (1 - bossK) * (inside ? 0 : 1);
-    const th = (portrait ? 1.45 : 1.42) + 0.12 * bossK - 0.14 * calm;
-    // 見切り: ひと息だけ寄って、すぐ戻る
-    focus += ((p.focusT > 0.15 ? 1 : 0) - focus) * Math.min(1, dt * (p.focusT > 0.15 ? 14 : 5));
-    const vf = (portrait ? 1.08 : 0.9) + (0.055 * run + 0.045 * calm) * (1 - bossK) - (still() ? 0 : 0.07 * focus);
-    let d1 = inside ? 4.4 : portrait ? 5.4 : 5.1;
-    d1 *= 1 + 0.07 * run + 0.06 * fightK + 0.028 * alertK * alertR;
-    // 縦持ちは下の3割がボタンなので、主人公をその上に置く
-    // 危険の円が横にはみ出すなら、入るまで引く
-    const seeR = alertK * (Math.min(alertR || lastR, 3.4) / (Math.tan(vf / 2) * C.aspect)) * 0.96;
-    if (alertR) lastR = alertR;
-    d1 = Math.max(d1, Math.min(seeR, 9.4));
-    let look1 = pitch0 > 0 ? pitch0 * (portrait ? 0.84 : 0.64 + 0.1 * sitK) : pitch0;
-    // --- 近くの敵が全員入るまで引き、見る先を敵の側へ寄せる(ボス戦は下の fit が受け持つ) ---
-    let wx = 0;
-    let wz = 0;
-    if (!bossOn && pack.length && !inside) {
-      const c0 = Math.cos(C.yaw);
-      const s0 = Math.sin(C.yaw);
-      let tw = 0;
-      for (const e of pack) {
-        const w0 = (e === seen ? 2.2 : 1) / (1 + (e._cam / 90) ** 2);
-        wx += (e.x / 20 - px) * w0;
-        wz += (e.y / 20 - pz) * w0;
-        tw += w0;
-      }
-      wx *= 0.42 / tw;
-      wz *= 0.42 / tw;
-      const l = Math.hypot(wx, wz);
-      const cap = portrait ? 1.1 : 1.5;
-      if (l > cap) {
-        wx *= cap / l;
-        wz *= cap / l;
-      }
-      const half = Math.tan(vf / 2) * C.aspect * (portrait ? 0.8 : 0.66);
-      const far1 = portrait ? 8.6 : 7.6;
-      for (const e of pack) {
-        if (e._cam > 130 && e !== seen) continue;
-        const ax = e.x / 20 - px - wx;
-        const az = e.y / 20 - pz - wz;
-        const a1 = ax * c0 + az * s0; // 奥行き
-        const b1 = Math.abs(az * c0 - ax * s0) + 0.35; // 横のずれ
-        d1 = Math.max(d1, Math.min(far1, Math.max(b1 / half - a1, 3.1 - a1)));
-      }
-      // 主人公の足もとが、ボタンにかからない高さに来る向き
-      const feet = Math.atan2(th + d1 * Math.sin(pitch0), d1 * Math.cos(pitch0));
-      const low = Math.atan(Math.tan(vf / 2) * (portrait ? 0.42 : 0.5));
-      look1 += (Math.max(look1, feet - low) - look1) * fightK;
-    }
-    const gk = first ? 1 : Math.min(1, dt * (pack.length ? 2.6 : 1.6));
-    gx += (wx - gx) * gk;
-    gz += (wz - gz) * gk;
-    if (bossOn) {
-      const r = body && X.actors.get(boss);
-      const D = Math.hypot(boss.x - p.x, boss.y - p.y) / 20;
-      let tall = clamp(r ? r.height + r.hover + r.ground - ty : boss.r / 8, 1, 6.5);
-      // 首を伸び上げた時は、その頭が入るまで引く
-      if (r && X.actors.headOf(r, headP)) tall = clamp(Math.max(tall * 0.85, headP[1] - ty + 0.55), 1, 7.5);
-      fitH = first ? tall : fitH + (tall - fitH) * Math.min(1, dt * (tall > fitH ? 4 : 1.2));
-      const H = fitH;
-      // 縦の画面で山のような主と向き合う時は、体の幅まで入るように、もう一段引く
-      const q = portrait && G.Boss && G.Boss.spec(boss);
-      const girth = q && q.core > 60 ? q.core / 20 + 1.2 : 0;
-      const e = wrap(Math.atan2(boss.y - p.y, boss.x - p.x) - C.yaw);
-      fit(D * (girth ? Math.max(0, Math.cos(e)) : 1), H, pitch0, th, clamp(d1, 6.2, 10), girth ? 12.8 : portrait ? 11 : 10.6, vf / 2, portrait, girth && girth + D * Math.min(1, Math.abs(Math.sin(e))) * 0.7);
-      d1 = FIT.d;
-      look1 = FIT.look;
-    }
-    if (first) {
-      wantD = d1;
-      look = look1;
-    } else {
-      wantD += (d1 - wantD) * Math.min(1, dt * (d1 > wantD ? (alertT > 0 ? 4 : 1.7 + 1.6 * fightK) : 1.7 - 0.6 * fightK));
-      look += (look1 - look) * Math.min(1, dt * (idle < 0.3 ? 14 : 4));
-    }
-
-    // --- 新しい土地に着いた時: 高く遠い所から、ひと息で背後へ降りてくる ---
-    let far = 0;
-    if (arrive < 1) {
-      arrive = Math.min(1, arrive + dt / (sp > 1.2 || idle < 0.2 || p.attackT > 0 ? 0.7 : 2.3));
-      far = 1 - ease(ease(arrive) * 0.5 + arrive * 0.5);
-    }
-    const yaw = C.yaw + 0.42 * far;
-    const base = pitch0 + (portrait ? 0.34 : 0.28) * far;
-    const want = wantD * zoom * (1 + 0.95 * far);
-
-    // --- 崖や家にぶつかる前に、なめらかに寄る ---
-    const cy = Math.cos(yaw);
-    const sy = Math.sin(yaw);
-    // 相手へ寄せるずれと遅れを足しても、主人公が画面の横からはみ出さないように止める
-    // 壁ぎわで寄っている間は、ずらすと主人公が足もとへ落ちるので、ずれも縮める
-    const lag1 = clamp((dist - 2.4) / 2.6, 0.1, 1);
-    const ox = fx + gx * lag1 - px;
-    const oz = fz + gz * lag1 - pz;
-    const lat = oz * cy - ox * sy;
+    const base = Math.max(C.pitch, 0.03); // 見上げる時も、目は地面へ下げない。見る向きだけが上がる
+    const cy = Math.cos(C.yaw);
+    const sy = Math.sin(C.yaw);
     // 縦持ちの右下にはボタンが並ぶ。右へかわした主人公が、その下へ潜りこまないように止める
+    const ox = fx - px;
+    const oz = fz - pz;
+    const lat = oz * cy - ox * sy;
     const most1 = dist * (portrait ? (lat < 0 ? 0.085 : 0.165) : 0.3);
     const over1 = Math.abs(lat) > most1 ? lat - Math.sign(lat) * most1 : 0;
     v3.set(C.target, px + ox + sy * over1, ty + th, pz + oz - cy * over1);
-    // 背後に壁: まず寄る。least より寄ると体と敵が画面に収まらないので、そこからは浅く持ち上げ、
-    // それでも足りなければ壁のほうを消して、離れたまま写す(真上から見下ろさない)
-    const least = Math.min(want, (inside ? 2.8 : 3.3) + 0.9 * fightK + 1.6 * bossK);
-    const room = least;
-    let goalC = 0;
-    let got = reach(C.target, -cy * Math.cos(base), Math.sin(base), -sy * Math.cos(base), want);
-    if (got < room)
-      for (let a = 0.13; a < 0.27 && base + a < 1.1; a += 0.13) {
-        const q = Math.cos(base + a);
-        const f = reach(C.target, -cy * q, Math.sin(base + a), -sy * q, room);
-        if (f > got + 0.2) {
-          got = f;
-          goalC = a;
-        }
-        if (f >= room) break;
+
+    // --- 背中に坂や崖: 寄らない。先の分まで見て、ゆっくり少し高くする。それより高い崖は、手前を沈める(shade.js の cut)。家や木は薄れて退く(inWay)
+    let ridge = 0;
+    if (!inside) {
+      let up1 = -9;
+      for (let s = 1.2; s < dist + 4; s += 0.7) {
+        const y = W.anyHeight(C.target[0] - cy * s, C.target[2] - sy * s) + 0.35 + 0.1 * s;
+        up1 = Math.max(up1, Math.atan2(y - C.target[1], s));
       }
-    climb = first ? goalC : climb + (goalC - climb) * Math.min(1, dt * (goalC > climb ? 6 : 2.2));
+      ridge = Math.max(0, up1 - base);
+      if (ridge > RIDGE + 0.06 || (!first && !C.star && ridge > 0.1 && veiled(C.pos, px, ty, pz))) {
+        cutOn = true;
+        cutT = 0.6;
+      } else if ((cutT -= dt) <= 0) cutOn = false;
+      ridge = Math.min(ridge, RIDGE);
+    } else cutOn = false;
+    cut = first ? +cutOn : clamp(cut + (cutOn ? dt * 3 : -dt * 2), 0, 1);
+    if (first) climb = ridge;
+    else {
+      const v = clamp((ridge - climb) * (ridge > climb ? 3 : 1.2), -0.1, 0.2);
+      climbV += (v - climbV) * Math.min(1, dt * 4);
+      climb = Math.max(0, climb + climbV * dt);
+    }
     const pitch = base + climb;
-    const cp = Math.cos(pitch);
-    const sn = Math.sin(pitch);
-    v3.set(dir, -cy * cp, sn, -sy * cp);
-    const open = reach(C.target, dir[0], dir[1], dir[2], want);
-    if (!C.star && (open < least - 0.05 || (!first && veiled(C.pos, px, ty, pz)))) {
-      cutOn = true;
-      cutT = 0.35;
-    } else if (open > Math.min(want, least + 0.5) - 0.02 && (cutT -= dt) <= 0) cutOn = false;
-    cut = first ? +cutOn : clamp(cut + (cutOn ? dt * 5 : -dt * 3), 0, 1);
-    const free = cutOn ? Math.max(open, least) : open;
-    // 左右へ少し振った先が塞がっていたら、当たる前から少しずつ寄せておく
-    let soft = free;
-    if (free >= want - 0.01)
-      for (let s = -1; s <= 1; s += 2) {
-        const c1 = Math.cos(yaw + s * 0.3);
-        const s1 = Math.sin(yaw + s * 0.3);
-        const f = reach(C.target, -c1 * cp, sn, -s1 * cp, want);
-        soft = Math.min(soft, want + (f - want) * 0.4);
-      }
-    soft = Math.min(soft, outOfVeil(C.target, dir[0], dir[2], free));
-    if (first) dist = soft;
-    else if (dist > free) dist += (free - dist) * Math.min(1, dt * 15);
-    else dist += (soft - dist) * Math.min(1, dt * (soft < dist ? 4 : 2.4));
-    C.dist = dist;
+    v3.set(dir, -cy * Math.cos(pitch), Math.sin(pitch), -sy * Math.cos(pitch));
     v3.mad(eye, C.target, dir, dist);
-    const goalS = lean(C.target, dir[0], dir[1], dir[2], dist) * Math.min(0.95, dist * 0.24) * (1 - cut);
-    slide = first ? goalS : slide + (goalS - slide) * Math.min(1, dt * 4.5);
-    const dl = Math.hypot(dir[0], dir[2]) || 1;
-    const nx = -dir[2] / dl;
-    const nz = dir[0] / dl;
-    eye[0] += nx * slide;
-    eye[2] += nz * slide;
-    const veer = slide / Math.max(1.4, dist * dl);
-    // 地面へ潜らない。持ち上げは素早く、下ろすのはゆっくり
+    // 地面へ潜らない。持ち上げも下ろすのも、なめらかに
     const g1 = W.anyHeight(eye[0], eye[2]);
-    const need = Math.max(0, g1 + (Math.min(g1, ty + 0.1) - g1) * cut + 0.42 - eye[1]);
-    lift = first ? need : lift + (need - lift) * Math.min(1, dt * (need > lift ? 16 : 3));
-    eye[1] += Math.max(lift, need * 0.7);
+    let g2 = g1; // まわり1.2mのいちばん高い所。先に気づいて、ゆっくり上がる
+    if (!inside) for (let i = 0; i < 4; i++) g2 = Math.max(g2, W.anyHeight(eye[0] + (i < 2 ? i * 2.4 - 1.2 : 0), eye[2] + (i < 2 ? 0 : i * 2.4 - 6)));
+    const over = g => Math.max(0, g + (Math.min(g, ty + 0.9) - g) * cut + (inside ? 0.42 : LOW) - eye[1]);
+    const need = over(g2);
+    lift = first ? need : lift + clamp((need - lift) * Math.min(1, dt * (need > lift ? 8 : 2.4)), -0.7 * dt, 0.9 * dt); // 速く上げると、見下ろす向きも速く変わって酔う
+    eye[1] += inside ? Math.max(lift, need) : Math.max(lift, over(g1) - 0.06);
 
     // 見る向き: 実際の目の高さから求め直す(持ち上がっても主人公が画面から落ちない)
     const real = Math.atan2(eye[1] - C.target[1], Math.hypot(eye[0] - C.target[0], eye[2] - C.target[2]) || 0.01);
-    let down = look + (base - pitch0) * 0.72 + climb * 0.95 + (real - pitch) * 0.8;
-    // 主人公の足もとが、下のボタンと技の枠にかからない高さに来るまで見下ろす。戦いの間はさらに上へ
-    const feet1 = Math.atan2(eye[1] - ty, Math.max(0.6, (px - eye[0]) * cy + (pz - eye[2]) * sy));
-    const low1 = (portrait ? 0.46 - 0.03 * fightK : 0.62 - 0.1 * fightK * (1 - bossK)) * Math.tan(vf / 2);
-    down = Math.max(down, Math.min(feet1 - Math.atan(low1), down + 0.5));
-    const q = Math.cos(down);
-    aim[0] = eye[0] + (cy - nx * veer) * q * 10;
+    let down = look + climb * 0.95 + (real - pitch) * 0.8;
+    // 主人公の足もとが、下のボタンと技の枠にかからない高さに来るまで見下ろす
+    // (歩き出しと止まりの、主人公の前後のずれは数えない。数えると、そのたびに絵がうなずく)
+    const feet = Math.atan2(eye[1] - ty, Math.max(0.6, dist * Math.cos(pitch)));
+    down = Math.max(down, Math.min(feet - Math.atan((portrait ? 0.46 : 0.62) * Math.tan(vf / 2)), down + 0.5));
+    // 指のほかの訳(坂・持ち上がり)で傾くのは、秒に 6 度まで
+    if (first) nod = 0;
+    else if (idle > 0.3) nod += was - down;
+    was = down;
+    nod -= clamp(nod, -0.105 * dt, 0.105 * dt);
+    nod = clamp(nod, -0.3, 0.3);
+    down += nod;
+    aim[0] = eye[0] + cy * Math.cos(down) * 10;
     aim[1] = eye[1] - Math.sin(down) * 10;
-    aim[2] = eye[2] + (sy - nz * veer) * q * 10;
-    let fov = vf;
-    fov = present(dt, p, fov);
+    aim[2] = eye[2] + sy * Math.cos(down) * 10;
+    let fov = present(dt, p, vf);
     fov = talk(dt, p, fov);
-
-    // --- 揺れと衝撃 ---
-    trauma = Math.max(0, trauma - dt * 2.3);
-    const step = Math.min(dt, 0.033);
-    for (let i = 0; i < 3; i++) {
-      kv[i] += (-420 * ko[i] - 27 * kv[i]) * step;
-      ko[i] += kv[i] * step;
-    }
-    const sh = trauma * trauma * (1 - 0.8 * dlg.k);
-    const sx = wave(clock, 0) * sh;
-    const sv = wave(clock, 2.1) * sh;
-    eye[0] += ko[0] - sy * sx * 0.035;
-    eye[1] += ko[1] + sv * 0.03;
-    eye[2] += ko[2] + cy * sx * 0.035;
-    aim[0] += ko[0] * 0.4 - sy * sx * 0.11;
-    aim[1] += ko[1] * 0.4 + sv * 0.1;
-    aim[2] += ko[2] * 0.4 + cy * sx * 0.11;
-
     v3.copy(C.pos, eye);
     let tx = aim;
     if (C.override) {

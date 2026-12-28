@@ -98,7 +98,6 @@ G.Boss = (() => {
     for (const x of G.world.entities) if (x.kind === 'enemy' && x.echo && x !== e && !x.dead) { x.dead = true; G.fx.burst(x.x, x.y - 10, '#94ecd8', 16, 120); } // 再生されていた記録も、本体とともに消える
     for (const x of G.world.entities) if (x.kind === 'enemy' && x.rider === e && !x.dead) x.die(); // 主を失った機馬も、ともに止まる(報酬は倒したのと同じ)
     begin('death', e, DEATH, false);
-    G.fx.shake(9);
     G.fx.flash('#fff6e0', 0.12);
     const p = G.player;
     p.facing = angTo(p.x, p.y, e.x, e.y);
@@ -122,7 +121,7 @@ G.Boss = (() => {
   };
   const leaving = (e, dt) => {
     if (S.t < 0.5) { const v = 210 * Math.sin((S.t / 0.5) * Math.PI) * dt; G.world.moveEntity(e, Math.cos(S.a) * v, Math.sin(S.a) * v); }
-    if (!S.quake && S.t > 0.6) { S.quake = true; roar(e, 1.2); G.audio.sfx('howl'); G.fx.shake(5); }
+    if (!S.quake && S.t > 0.6) { S.quake = true; roar(e, 1.2); G.audio.sfx('howl'); }
     if (!S.gone && S.t > GONE) { S.gone = true; S.after(); }
   };
 
@@ -151,7 +150,6 @@ G.Boss = (() => {
     }
     if (S.kind === 'intro' && !S.quake && S.t > 0.55) { // 吠え声が地を揺らす
       S.quake = true;
-      G.fx.shake(S.short ? 5 : 8);
       G.fx.ring(e.x, e.y, e.def.unique ? '#c9a0ff' : '#ffd9a0', 90, 0.7);
       if (!S.short) G.audio.sfx('roar');
     }
@@ -181,7 +179,6 @@ G.Boss = (() => {
     e.combo = 0;
     if (e.sweepOn) { e.sweepOn = false; e.sweepCd = 2.5; } // 立てかけた尾も下ろす
     G.fx.hitstop(0.1);
-    G.fx.shake(8);
     G.fx.ring(e.x, e.y, '#ffe2a0', 70, 0.5);
     G.fx.float(e.x, e.y - 46, '崩れた!', { color: '#ffe2a0', size: 17 });
     G.audio.sfx('crit');
@@ -219,7 +216,6 @@ G.Boss = (() => {
       e.half = true;
       roar(e, q.half);
       e.graceT = q.half + 0.2;
-      G.fx.shake(7);
       G.fx.ring(e.x, e.y, '#ff9d70', 110, 0.6);
       G.audio.sfx(e.def.unique ? 'howl' : 'roar');
     }

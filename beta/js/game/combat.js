@@ -132,7 +132,7 @@ G.Combat = (() => {
     });
     G.fx.burst(e.x, e.y - 8, crit ? '#ffd75e' : '#ff6b6b', crit ? 12 : 6, 110);
     G.audio.sfx(crit ? 'crit' : 'hit');
-    if (crit) { G.fx.hitstop(0.07); G.fx.shake(3); G.fx.flash('#fff3d0', 0.07); }
+    if (crit) { G.fx.hitstop(0.07); G.fx.flash('#fff3d0', 0.07); }
     // ノックバック
     if (!e.def.noKnockback && !opt.magic) {
       const a = G.U.angTo(p.x, p.y, e.x, e.y);
@@ -213,7 +213,7 @@ G.Combat = (() => {
     G.fx.float(p.x, p.y - 30, dmg, { color: penetrated ? '#c9a0ff' : '#ff6b6b', size: 17 });
     if (penetrated) G.fx.float(p.x, p.y - 46, '透過!', { color: '#c9a0ff', size: 11 });
     G.fx.burst(p.x, p.y - 8, '#ff6b6b', 8, 120);
-    G.fx.shake(5); G.audio.sfx('hurt');
+    G.audio.sfx('hurt');
     if (opt.status) p.applyStatus(opt.status);
     if (p.hp <= 0) { p.hp = 0; G.game.onPlayerDeath(opt.label || opt.from || '???'); }
     else if (p.hp / p.hpMax < 0.2) G.ui.sosHint();

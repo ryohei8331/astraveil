@@ -33,6 +33,8 @@ G.world = (() => {
   };
   const solidAtPx = (x, y, ent) => isSolidFor(tile(Math.floor(x / T), Math.floor(y / T)), ent);
 
+  // 当たった升のふちへそろえる。升の途中から固い物(近づかない道の石垣)では、ふちが後ろにあるので、もどさずにその場で止める(もどすと、押している間ずっと前後にはねて酔う)
+  const flush = (from, to, d) => ((to - from) * d < 0 && Math.abs(to - from) > 4 ? from : to);
   // 軸分離の衝突判定つき移動。戻り値: ぶつかったか
   const moveEntity = (e, dx, dy) => {
     // 強く弾かれた時など、一度に長く動くと壁を飛びこえてしまう。半マスより短く刻んで進める
@@ -48,14 +50,14 @@ G.world = (() => {
     if (dx !== 0) {
       const nx = e.x + dx, edge = nx + Math.sign(dx) * r;
       if (solidAtPx(edge, e.y - r, e) || solidAtPx(edge, e.y + r, e)) {
-        e.x = (Math.floor(edge / T) + (dx > 0 ? 0 : 1)) * T - Math.sign(dx) * (r + 0.01);
+        e.x = flush(e.x, (Math.floor(edge / T) + (dx > 0 ? 0 : 1)) * T - Math.sign(dx) * (r + 0.01), dx);
         blocked = true;
       } else e.x = nx;
     }
     if (dy !== 0) {
       const ny = e.y + dy, edge = ny + Math.sign(dy) * r;
       if (solidAtPx(e.x - r, edge, e) || solidAtPx(e.x + r, edge, e)) {
-        e.y = (Math.floor(edge / T) + (dy > 0 ? 0 : 1)) * T - Math.sign(dy) * (r + 0.01);
+        e.y = flush(e.y, (Math.floor(edge / T) + (dy > 0 ? 0 : 1)) * T - Math.sign(dy) * (r + 0.01), dy);
         blocked = true;
       } else e.y = ny;
     }

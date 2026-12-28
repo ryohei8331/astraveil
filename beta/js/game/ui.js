@@ -118,7 +118,7 @@ G.ui = (() => {
     if (S.worldChangeData && G.game.modeStack.includes('worldchange')) { S.worldChangeNext.push([title, lines]); return; }
     S.worldChangeData = { title, lines, t: 0 };
     G.game.pushMode('worldchange');
-    G.audio.sfx('quest'); G.fx.shake(4);
+    G.audio.sfx('quest');
   };
   const sosHint = () => { S.sosVisible = true; };
 
@@ -531,7 +531,7 @@ G.ui = (() => {
       const nw1 = Math.min(room, T.spaced(ctx, boss.def.name, T.font(ns, 'bold', 'mincho'), 2));
       T.text(ctx, boss.def.name, Math.max(bx0, bx0 - bbw / 2 + tw1 + nw1 / 2), my + 10, { size: ns, weight: 'bold', face: 'mincho', align: 'center', spacing: 2, max: room + 2 });
       T.bar(ctx, bx0 - bbw / 2, my + 17, bbw, 6, boss.hp / boss.hpMax, { color: boss.untargetable ? '#77819a' : uni ? '#a988ec' : '#e0644a', lag: S.bossLag });
-      S.hudRects.push(Object.assign([bx0 - bbw / 2, my - 8, bbw, 34], { solid: true })); // 数字もここを避ける
+      S.hudRects.push(Object.assign([bx0 - bbw / 2, my - 8, bbw, 34], { solid: true, boss: true })); // 数字もここを避ける
       const arms = boss.untargetable && boss.tents ? boss.tents.filter(x => !x.dead).length : 0;
       if (arms) { // 触手が残る間は、本体に傷を負わせられない
         T.icon(ctx, 'lock', bx0 - 38, my + 33, 14, C.ivory, { shadow: 1 });
@@ -889,7 +889,8 @@ G.ui = (() => {
     tutorStart, tutorNote, tutorMove,
     openManual: () => G.menus.openManual(G.input.touchMode ? [
       '【移動】画面の左側をなぞる。',
-      '【見回す】画面の右側をなぞる。歩くと、視点はゆっくり背中側へ戻る。',
+      '【見回す】画面の右側をなぞる。指を離すと、その向きのまま止まる。勝手についてきてほしい時は、設定の「視点」で「ゆっくり ついてくる」。',
+      '【目で追う】大物との戦いで、体力の帯の下に出る。押すと、相手が画面の外へ出そうな時に、ゆっくり向き直る。離れた敵の体に触れても、始まる。',
       '【攻撃】右下の「攻撃」。近くの敵に自動で向き直る。続けて押すと3連撃。右側の何もない所を短く押しても攻撃できる。',
       '【回避】「回避」。出始めは攻撃が当たらない。敵の攻撃に重ねると「見切り」。',
       '【魔法】「魔法」を長く押して、離すと放つ。輪が内側の線に重なった瞬間がいちばん強い。',
@@ -903,7 +904,8 @@ G.ui = (() => {
       '【SOS】体力が2割を切ると、画面の上に出る。フレンドが駆けつける。',
     ] : [
       '【移動】WASD / 矢印キー。',
-      '【見回す】右ボタンを押したまま動かす。Q と R でも回る。',
+      '【見回す】右ボタンを押したまま動かす。Q と R でも回る。勝手についてきてほしい時は、設定の「視点」で「ゆっくり ついてくる」。',
+      '【目で追う】大物との戦いで F。相手が画面の外へ出そうな時に、ゆっくり向き直る。',
       '【攻撃】J か 左クリック。近くの敵に自動で向き直る。続けると3連撃、振っている間に押すと次を予約。',
       '【回避】K / Shift。出始めは攻撃が当たらない。敵の攻撃に重ねると「見切り」。',
       '【魔法】L を長く押して、離すと放つ。輪が内側の線に重なった瞬間がいちばん強い。Uで属性切替。',

@@ -512,19 +512,15 @@
     tickAt = -1e9;
   function* tuneSteps(w, h) {
     let tick = 0;
-    if (performance.now() - tickAt > 600000) { // 遊んでいる間の変化は pace.js が見ている
-      // 何もしない時の呼び出し間隔(省電力モードでは 33ms)
+    if (performance.now() - tickAt > 600000) { // 遊んでいる間の変化は beat.js が見ている
+      // 何もしない時の呼び出しを、半秒ほど数える(60, 80, 90, 120Hz と、省電力の 30)
       const a = [];
-      let t = performance.now();
-      yield 'wait';
-      for (let i = 0; i < 5; i++) {
-        const n = performance.now();
-        if (i) a.push(n - t);
-        t = n;
+      for (let i = 0; i < 4; i++) yield 'wait'; // 重い仕事のすぐあとは、拍に乗っていない
+      while (a.length < 25 && (a.length < 13 || a[a.length - 1] - a[0] < 400)) {
+        a.push(X.callT || performance.now());
         yield 'wait';
       }
-      a.sort((x, y) => x - y);
-      tick = a[1];
+      tick = X.pace.tick(a);
       tickAt = performance.now();
     }
     yield* firstLook(w, h);
@@ -1096,7 +1092,8 @@
     draw(ctx, w, h, dpr, o = {}) {
       let covered = false;
       const now = performance.now(),
-        dt = Math.min(0.05, Math.max(0, (now - lastT) / 1000));
+        // 絵の時刻(beat.js)で進める。受け取った時刻のふらつきを、カメラや揺れる草に見せない
+        dt = X.picDt >= 0 ? Math.min(0.1, X.picDt) : Math.min(0.05, Math.max(0, (now - lastT) / 1000));
       if (veil <= 0 && !o.bare) {
         // 初めてのシェーダの仕上げは、止まったうちに数えない
         if (now - lastT > 2000 && now - (X.newT || 0) > now - lastT + 500 && !X.waiting) relief(X.pace.guard.frame(now, now - lastT));
@@ -1105,7 +1102,7 @@
       } else if (!o.bare) relief(X.pace.guard.veil(now - downT));
       else downT = now;
       lastT = now;
-      if (!X.ok) return;
+      if (!X.ok || !(w > 0 && h > 0)) return; // 大きさの決まらない頁では描かない。一コマでも通すと、カメラの割り算が壊れて、二度と戻らない
       if (X.lost) {
         // 復帰を待つ。長く戻らなければ軽量版で続ける(あとから戻れば自動でこちらへ帰る)
         veil = 1;

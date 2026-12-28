@@ -140,7 +140,6 @@ G.quests = (() => {
       }
     }
     G.audio.sfx('curse');
-    G.fx.shake(8);
     const names = ['', '呪印', '上位呪印', '極位呪印'];
     G.ui.exBanner(`${names[p.curse.level]}が刻まれた——スロット【${p.curse.sealed.map(G.Items.slotName).join('・')}】封印`);
     G.ui.toast(`…だが妙だ。体が軽い(封印1つにつき敏捷+15%)`);
